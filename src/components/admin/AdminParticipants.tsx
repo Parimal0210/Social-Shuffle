@@ -110,7 +110,13 @@ export const AdminParticipants: React.FC = () => {
       p.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.phone.includes(searchQuery);
 
-    const matchesArea = selectedArea === 'All' || p.area === selectedArea;
+    const normalizedArea = (p.area || '').trim().toLowerCase();
+    const targetArea = selectedArea.trim().toLowerCase();
+    const matchesArea =
+      selectedArea === 'All' ||
+      normalizedArea === targetArea ||
+      (targetArea === 'magarpatta' && normalizedArea.includes('magarpatta')) ||
+      (targetArea === 'hadapsar' && normalizedArea.includes('hadapsar'));
     const matchesDup = !showDuplicatesOnly || duplicateIds.has(p.id);
 
     return matchesSearch && matchesArea && matchesDup;

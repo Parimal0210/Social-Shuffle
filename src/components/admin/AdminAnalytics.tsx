@@ -333,8 +333,8 @@ export const AdminAnalytics: React.FC = () => {
   });
   const sortedAreas = Object.entries(areaCounts).sort((a, b) => b[1] - a[1]);
 
-  const westPuneAreas = ['Baner', 'Wakad', 'Aundh', 'Hinjawadi', 'Bavdhan', 'Pashan'];
-  const eastPuneAreas = ['Koregaon Park', 'Kalyani Nagar', 'Viman Nagar', 'Magarpatta', 'Wadgaon Sheri'];
+  const westPuneAreas = ['Baner', 'Balewadi', 'Wakad', 'Pimple Saudagar', 'Aundh', 'Hinjewadi', 'Hinjawadi', 'Bavdhan', 'Pashan', 'Kothrud', 'Karve Nagar'];
+  const eastPuneAreas = ['Koregaon Park', 'Kalyani Nagar', 'Viman Nagar', 'Kharadi', 'Magarpatta', 'Hadapsar', 'Wadgaon Sheri', 'Wanowrie', 'Kondhwa', 'NIBM'];
   const westCount = participants.filter(p => westPuneAreas.some(w => (p.area || '').toLowerCase().includes(w.toLowerCase()))).length;
   const eastCount = participants.filter(p => eastPuneAreas.some(e => (p.area || '').toLowerCase().includes(e.toLowerCase()))).length;
   const westPercent = Math.round((westCount / (participants.length || 1)) * 100);

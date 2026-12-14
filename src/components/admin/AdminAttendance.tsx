@@ -18,12 +18,14 @@ import {
   Camera,
   Bell,
   Check,
-  ChevronDown
+  ChevronDown,
+  Printer
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AttendanceStatus, GuestInfo, PaymentStatus, Registration } from '../../types';
 import { AdminEventNotificationModal } from './AdminEventNotificationModal';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { exportAttendanceCheckInPdf } from '../../utils/attendancePdfGenerator';
 import {
   OTHER_PUNE_LOCALITY,
   PUNE_LOCALITIES,
@@ -301,6 +303,27 @@ export const AdminAttendance: React.FC<AdminAttendanceProps> = ({ initialEventId
     }
   };
 
+  const handleExportCheckInPdf = () => {
+    if (!currentEvent) return;
+    const rowsToExport = currentEventRegistrations.filter(
+      r => r.attendanceStatus !== 'Cancelled'
+    );
+
+    try {
+      exportAttendanceCheckInPdf({
+        event: currentEvent,
+        registrations: rowsToExport
+      });
+      const exportedPax = rowsToExport.reduce((sum, r) => sum + Math.max(1, r.paxCount || 1), 0);
+      setWalkInBanner(
+        `Downloaded Check-In PDF for #${currentEvent.number} (${rowsToExport.length} ${rowsToExport.length === 1 ? 'entry' : 'entries'} • ${exportedPax} pax).`
+      );
+    } catch (err: any) {
+      console.error('Check-in PDF export error:', err);
+      setWalkInBanner('Unable to generate Check-In PDF. Please try again.');
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Event Selection & Header */}
@@ -362,6 +385,20 @@ export const AdminAttendance: React.FC<AdminAttendanceProps> = ({ initialEventId
           >
             <Plus className="w-4 h-4 text-[#E85D1A]" />
             <span>Walk-In</span>
+          </button>
+
+          {/* Export Printable B&W Check-In PDF Button */}
+          <button
+            id="btn-export-checkin-pdf"
+            type="button"
+            onClick={handleExportCheckInPdf}
+            disabled={!currentEvent}
+            className="btn-tactile-cream px-3.5 py-2 text-xs flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+            title="Download a clean black & white A4 printable participant check-in list (PDF)"
+          >
+            <Printer className="w-4 h-4 text-[#182A5C]" />
+            <span className="hidden sm:inline">Print Check-ins</span>
+            <span className="sm:hidden">Print</span>
           </button>
 
           {/* Push Email Notification Button */}
@@ -886,7 +923,7 @@ export const AdminAttendance: React.FC<AdminAttendanceProps> = ({ initialEventId
                         setWalkInCustomArea(e.target.value);
                         if (walkInError) setWalkInError(null);
                       }}
-                      placeholder="e.g. Kharadi, Pimple Saudagar, Pashan, NIBM..."
+                      placeholder="e.g. Lohegaon, Wagholi, Sus, Warje, Ravet..."
                       className="w-full bg-white border border-[#E85D1A]/45 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] placeholder:text-[#8C8F9E] focus:outline-none focus:border-[#182A5C]"
                     />
                   </div>

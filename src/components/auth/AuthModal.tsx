@@ -911,7 +911,7 @@ export const AuthModal: React.FC = () => {
                         maxLength={80}
                         value={regCustomArea}
                         onChange={e => setRegCustomArea(e.target.value)}
-                        placeholder="e.g. Kharadi, Pimple Saudagar, Pashan, NIBM, Balewadi..."
+                        placeholder="e.g. Lohegaon, Wagholi, Sus, Warje, Ravet..."
                         className="w-full bg-white border border-[#E85D1A]/45 focus:border-[#226F53] focus:ring-2 focus:ring-[#226F53]/15 rounded-xl pl-10 pr-3 py-2.5 text-sm text-[#1B1D2A] placeholder-[#8C8F9E] outline-none transition-all"
                       />
                     </div>

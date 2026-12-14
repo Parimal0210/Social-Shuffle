@@ -217,6 +217,7 @@ export interface Registration {
   notes?: string;
   registeredAt: string;
   qrCodeToken?: string;
+  ticketCode?: string;
   qrCodeUrl?: string;
   emailSent?: boolean;
   emailSentAt?: string;

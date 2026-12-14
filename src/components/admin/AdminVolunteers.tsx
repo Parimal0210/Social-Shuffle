@@ -1073,7 +1073,7 @@ export const AdminVolunteers: React.FC = () => {
                       maxLength={80}
                       value={formCustomArea}
                       onChange={e => setFormCustomArea(e.target.value)}
-                      placeholder="e.g. Kharadi, Pimple Saudagar, Pashan, NIBM, Balewadi..."
+                      placeholder="e.g. Lohegaon, Wagholi, Sus, Warje, Ravet..."
                       className="w-full bg-white border border-[#E85D1A]/45 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] placeholder:text-[#8C8F9E] focus:outline-none focus:border-[#182A5C]"
                     />
                   </div>
