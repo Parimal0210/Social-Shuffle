@@ -2,36 +2,31 @@ import React, { useState } from 'react';
 import {
   Calendar,
   MapPin,
-  Clock,
   Dices,
   Users,
   CheckCircle2,
-  XCircle,
   Plus,
   Minus,
-  User,
   UserPlus,
-  UserCheck,
-  Trash2,
   AlertCircle,
   QrCode,
   Mail,
-  Sparkles,
   Ticket,
-  Share2,
-  ShieldCheck,
   CreditCard,
   Lock,
   Smartphone,
   Building,
-  ArrowRight,
   Loader2,
-  Send
+  Send,
+  ChevronDown,
+  Tag,
+  Info,
+  X
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ShuffleEvent, GuestInfo, Registration } from '../../types';
 import { openGoogleCalendar, downloadIcsFile } from '../../utils/calendarUtils';
-import { openGoogleMaps } from '../../utils/googleMapsUtils';
+import { getEventGoogleMapsUrl, openEventGoogleMaps } from '../../utils/googleMapsUtils';
 import { GuestRegistrationPromptModal } from '../auth/GuestRegistrationPromptModal';
 import { LogAttendedGamesModal } from './LogAttendedGamesModal';
 import confetti from 'canvas-confetti';
@@ -40,7 +35,16 @@ import {
   openNativeRazorpayCheckout,
   verifyRazorpayPayment
 } from '../../services/razorpayService';
+import { motion } from 'motion/react';
 import { downloadRegistrationPdf } from '../../utils/pdfPassGenerator';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
+import {
+  SPRING_PLAYFUL,
+  DirectionalTabPanel,
+  StaggerContainer,
+  StaggerItem,
+  AnimatedBar
+} from '../common/MotionPrimitives';
 
 interface ParticipantEventsProps {
   preselectedEventId?: string;
@@ -82,6 +86,8 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
   const [showRegisterModal, setShowRegisterModal] = useState<boolean>(false);
   const [registeringEvent, setRegisteringEvent] = useState<ShuffleEvent | null>(null);
   const [resentToast, setResentToast] = useState(false);
+  const [resendingEmail, setResendingEmail] = useState(false);
+  const [resendError, setResendError] = useState(false);
   const [totalParticipants, setTotalParticipants] = useState<number>(1);
   const [additionalParticipants, setAdditionalParticipants] = useState<GuestInfo[]>([]);
   const [notes, setNotes] = useState<string>('');
@@ -115,6 +121,31 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
     amount: number;
   } | null>(null);
   const [paymentErrorMessage, setPaymentErrorMessage] = useState<string | null>(null);
+  const [isRegisterModalCollapsed, setIsRegisterModalCollapsed] = useState(false);
+  const [isPaymentModalCollapsed, setIsPaymentModalCollapsed] = useState(false);
+  const [isDetailsModalCollapsed, setIsDetailsModalCollapsed] = useState(false);
+  const [isTicketModalCollapsed, setIsTicketModalCollapsed] = useState(false);
+
+  React.useEffect(() => {
+    if (showRegisterModal) setIsRegisterModalCollapsed(false);
+  }, [showRegisterModal]);
+
+  React.useEffect(() => {
+    if (razorpayGatewayModal) setIsPaymentModalCollapsed(false);
+  }, [razorpayGatewayModal?.orderId]);
+
+  React.useEffect(() => {
+    if (selectedEvent) setIsDetailsModalCollapsed(false);
+  }, [selectedEvent?.id]);
+
+  React.useEffect(() => {
+    if (showTicketModal) setIsTicketModalCollapsed(false);
+  }, [showTicketModal]);
+
+  useEscapeKey(showRegisterModal, () => setShowRegisterModal(false));
+  useEscapeKey(Boolean(razorpayGatewayModal && !paymentProcessing), () => handleCancelPayment());
+  useEscapeKey(Boolean(selectedEvent), () => setSelectedEvent(null));
+  useEscapeKey(Boolean(showTicketModal && activeTicketReg), () => setShowTicketModal(false));
 
   // My registered upcoming events (strictly upcoming events, completed events removed)
   const myRegistrations = registrations.filter(r => {
@@ -275,17 +306,24 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
       notes
     });
 
-    const activeOrderId = orderData.orderId || orderId;
+    if (!orderData.success || !orderData.orderId) {
+      setPaymentErrorMessage(orderData.message || 'Unable to initialize Razorpay order. Please try again.');
+      return;
+    }
 
-    // Set modal state in case native popup is dismissed or ad-blocked
-    setRazorpayGatewayModal({
+    const activeOrderId = orderData.orderId;
+    const modalContext = {
       event: registeringEvent,
       totalParticipants,
       additionalParticipants: sanitizedAdditional,
       notes,
       totalAmount,
       orderId: activeOrderId
-    });
+    };
+
+    // Set modal state in case native popup is dismissed or ad-blocked
+    setRazorpayGatewayModal(modalContext);
+    setPaymentErrorMessage(null);
     setPaymentStep('checkout');
     setPaymentProcessing(false);
 
@@ -299,7 +337,7 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
       participantEmail: currentParticipant.email,
       participantPhone: currentParticipant.phone,
       onSuccess: async (res) => {
-        await verifyRazorpayPayment({
+        const verification = await verifyRazorpayPayment({
           razorpayPaymentId: res.razorpay_payment_id,
           razorpayOrderId: res.razorpay_order_id || activeOrderId,
           razorpaySignature: res.razorpay_signature,
@@ -307,7 +345,12 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
           amount: totalAmount,
           participantId: currentParticipant.id
         });
-        handleCompleteRazorpayPayment(res.razorpay_payment_id);
+        if (!verification.success) {
+          setPaymentProcessing(false);
+          setPaymentErrorMessage(verification.message || 'Payment signature verification failed. Please contact support.');
+          return;
+        }
+        handleCompleteRazorpayPayment(res.razorpay_payment_id, modalContext);
       },
       onDismiss: () => {
         // Keeps the fallback sheet available if user dismissed intentionally
@@ -316,8 +359,19 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
   };
 
   // Step 2: Razorpay confirms payment was successfully done -> Only then register attendee and trigger smooth RSVP animation
-  const handleCompleteRazorpayPayment = (paymentId: string) => {
-    if (!razorpayGatewayModal || !paymentId) {
+  const handleCompleteRazorpayPayment = (
+    paymentId: string,
+    ctxOverride?: {
+      event: ShuffleEvent;
+      totalParticipants: number;
+      additionalParticipants: GuestInfo[];
+      notes: string;
+      totalAmount: number;
+      orderId: string;
+    }
+  ) => {
+    const activeCtx = ctxOverride || razorpayGatewayModal;
+    if (!activeCtx || !paymentId) {
       console.warn('[Razorpay] Cannot finalize registration without confirmed payment ID');
       setPaymentProcessing(false);
       return;
@@ -332,23 +386,23 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
       setTimeout(() => {
         // Only now that Razorpay confirms successful payment, finalize registration!
         const result = registerForEvent(
-          razorpayGatewayModal.event.id,
-          razorpayGatewayModal.totalParticipants,
-          razorpayGatewayModal.additionalParticipants,
-          razorpayGatewayModal.notes,
+          activeCtx.event.id,
+          activeCtx.totalParticipants,
+          activeCtx.additionalParticipants,
+          activeCtx.notes,
           {
             razorpayPaymentId: paymentId,
-            razorpayOrderId: razorpayGatewayModal.orderId,
-            amountPaid: razorpayGatewayModal.totalAmount
+            razorpayOrderId: activeCtx.orderId,
+            amountPaid: activeCtx.totalAmount
           }
         );
 
-        const targetEventId = razorpayGatewayModal.event.id;
+        const targetEventId = activeCtx.event.id;
 
         setPaymentSuccessAlert({
-          eventName: razorpayGatewayModal.event.title,
+          eventName: activeCtx.event.title,
           paymentId: paymentId,
-          amount: razorpayGatewayModal.totalAmount
+          amount: activeCtx.totalAmount
         });
 
         // Close Razorpay gateway modal and details modal
@@ -405,68 +459,93 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
     <div className="space-y-6 pb-20 md:pb-8">
       {/* Payment Success Alert on Event Page */}
       {paymentSuccessAlert && (
-        <div className="p-4 rounded-2xl bg-[#151E4D] border border-[#4AB4A4]/40 shadow-xl flex items-center justify-between gap-4 animate-in fade-in duration-300">
+        <div className="view-settle-enter p-4 sm:p-5 rounded-[20px] bg-[#E6F4EE] border border-[#226F53]/30 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#4AB4A4]/15 border border-[#4AB4A4]/30 flex items-center justify-center text-[#4AB4A4] shrink-0">
-              <CheckCircle2 className="w-6 h-6" />
-            </div>
+            <CheckCircle2 className="w-5 h-5 text-[#226F53] shrink-0" />
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-heading font-bold text-sm text-white">Payment Confirmed via Razorpay! 🎉</span>
-                <span className="text-[10px] font-mono text-[#4AB4A4] bg-[#10173E] px-2 py-0.5 rounded border border-[#283677]">
+                <span className="font-heading font-bold text-sm text-[#1B1D2A]">Payment Confirmed via Razorpay</span>
+                <span className="text-[11px] font-mono font-bold text-[#1B5E44] bg-white px-2.5 py-0.5 rounded-full border border-[#226F53]/25">
                   {paymentSuccessAlert.paymentId}
                 </span>
               </div>
-              <p className="text-xs text-[#94A3B8] mt-0.5">
-                You are registered for <strong className="text-white">{paymentSuccessAlert.eventName}</strong> (₹{paymentSuccessAlert.amount} paid). Your digital QR check-in pass has been generated!
+              <p className="text-xs text-[#2B5947] mt-0.5 tabular-nums">
+                You are registered for <strong className="text-[#1B1D2A]">{paymentSuccessAlert.eventName}</strong> (₹{paymentSuccessAlert.amount} paid). Your QR check-in pass is ready.
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={() => setPaymentSuccessAlert(null)}
-            className="text-xs text-[#64748B] hover:text-white px-2 py-1 rounded-lg hover:bg-[#1A255C] shrink-0"
+            className="text-xs text-[#226F53] hover:text-[#1B1D2A] p-1.5 rounded-full hover:bg-white/70 shrink-0 cursor-pointer"
+            aria-label="Dismiss payment notice"
           >
-            ✕
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* Sub Tabs */}
-      <div className="flex items-center justify-between border-b border-[#202B61] pb-3">
-        <div className="flex items-center gap-2">
-          <button
+      {/* Sub Tabs with sliding spring pill */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1.5 p-1.5 rounded-full bg-[#F7F1E3] border border-[#1B1D2A]/10">
+          <motion.button
             id="tab-sub-upcoming"
+            whileTap={{ scale: 0.95 }}
             onClick={() => setActiveSubTab('upcoming')}
-            className={`px-4 py-2 rounded-xl text-xs font-heading font-bold tracking-tight transition-all ${
+            className={`relative px-4 py-2 rounded-full text-xs font-heading font-bold tracking-tight transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
               activeSubTab === 'upcoming'
-                ? 'bg-[#FF751F] text-white shadow-sm shadow-[#FF751F]/20'
-                : 'text-[#94A3B8] hover:text-white hover:bg-[#151E4D]'
+                ? 'text-[#FDFCF4]'
+                : 'text-[#4A4C5C] hover:text-[#1B1D2A]'
             }`}
           >
-            Upcoming Meetups ({events.filter(e => e.status === 'upcoming').length})
-          </button>
-          <button
+            {activeSubTab === 'upcoming' && (
+              <motion.span
+                layoutId="events-subtab-pill"
+                transition={SPRING_PLAYFUL}
+                className="absolute inset-0 rounded-full bg-[#182A5C] shadow-[0_2px_0_#0C1740]"
+              />
+            )}
+            <span className="relative z-10">
+              Upcoming Meetups ({events.filter(e => e.status === 'upcoming').length})
+            </span>
+          </motion.button>
+          <motion.button
             id="tab-sub-my-events"
+            whileTap={{ scale: 0.95 }}
             onClick={() => setActiveSubTab('my-events')}
-            className={`px-4 py-2 rounded-xl text-xs font-heading font-bold tracking-tight transition-all ${
+            className={`relative px-4 py-2 rounded-full text-xs font-heading font-bold tracking-tight transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
               activeSubTab === 'my-events'
-                ? 'bg-[#FF751F] text-white shadow-sm shadow-[#FF751F]/20'
-                : 'text-[#94A3B8] hover:text-white hover:bg-[#151E4D]'
+                ? 'text-[#FDFCF4]'
+                : 'text-[#4A4C5C] hover:text-[#1B1D2A]'
             }`}
           >
-            My Registrations ({myRegistrations.length})
-          </button>
+            {activeSubTab === 'my-events' && (
+              <motion.span
+                layoutId="events-subtab-pill"
+                transition={SPRING_PLAYFUL}
+                className="absolute inset-0 rounded-full bg-[#182A5C] shadow-[0_2px_0_#0C1740]"
+              />
+            )}
+            <span className="relative z-10">
+              My Registrations ({myRegistrations.length})
+            </span>
+          </motion.button>
         </div>
 
-        <div className="text-xs text-[#94A3B8] hidden sm:flex items-center gap-1.5 font-medium">
-          <span className="w-2 h-2 rounded-full bg-[#4AB4A4]"></span>
-          <span>Pune Meetup Hub</span>
+        <div className="text-xs text-[#4A4C5C] hidden sm:flex items-center gap-1.5 font-semibold">
+          <MapPin className="w-3.5 h-3.5 text-[#226F53]" />
+          <span>Pune Meetups</span>
         </div>
       </div>
 
+      <DirectionalTabPanel
+        tabKey={activeSubTab}
+        direction={activeSubTab === 'upcoming' ? -1 : 1}
+        axis="x"
+      >
       {/* View: Upcoming Events */}
       {activeSubTab === 'upcoming' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <StaggerContainer className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {events
             .filter(e => e.status === 'upcoming')
             .map(event => {
@@ -474,88 +553,92 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
                 r => r.eventId === event.id && r.participantId === currentParticipant.id && r.attendanceStatus !== 'Cancelled'
               );
 
-              // Calculate registered seats
               const totalRegisteredPax = registrations
                 .filter(r => r.eventId === event.id && r.attendanceStatus !== 'Cancelled')
                 .reduce((acc, curr) => acc + curr.paxCount, 0);
 
               const availableSeats = Math.max(0, event.capacity - totalRegisteredPax);
+              const fillPercent = event.capacity > 0 ? Math.min(100, Math.round((totalRegisteredPax / event.capacity) * 100)) : 0;
 
               return (
-                <div
+                <StaggerItem
                   key={event.id}
-                  className="rounded-2xl bg-[#151E4D] border border-[#283677] hover:border-[#FF751F]/50 transition-all p-5 flex flex-col justify-between gap-4 shadow-sm"
+                  className="card-cushion card-interactive hover:border-[#182A5C]/30 p-6 flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#FF751F]/10 text-[#FF751F] border border-[#FF751F]/20">
+                      <span className="text-xs font-bold text-[#E85D1A]">
                         {event.category}
                       </span>
-                      <span className="text-[11px] text-[#94A3B8] font-medium">
+                      <span className={`text-xs font-semibold tabular-nums ${availableSeats > 0 ? 'text-[#226F53]' : 'text-[#D61E26]'}`}>
                         {availableSeats > 0 ? `${availableSeats} seats left` : 'Fully Booked'}
                       </span>
                     </div>
 
                     <div>
-                      <h3 className="text-lg font-heading font-bold text-white tracking-tight">
+                      <h3 className="text-xl font-heading font-extrabold text-[#1B1D2A] tracking-tight">
                         {event.title}
                       </h3>
-                      <p className="text-xs text-[#94A3B8] mt-1 line-clamp-2 leading-relaxed">
+                      <p className="text-xs text-[#4A4C5C] mt-1.5 line-clamp-2 leading-relaxed">
                         {event.description}
                       </p>
                     </div>
 
-                    <div className="space-y-1.5 text-xs text-[#CBD5E1] pt-1">
+                    <div className="space-y-1.5 text-xs text-[#1B1D2A] font-medium pt-1">
                       <div className="flex items-center gap-2">
-                        <Calendar className="w-4 h-4 text-[#FF751F] shrink-0" />
+                        <Calendar className="w-4 h-4 text-[#E85D1A] shrink-0" />
                         <span>{event.time}</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <MapPin className="w-4 h-4 text-[#4AB4A4] shrink-0" />
+                        <MapPin className="w-4 h-4 text-[#226F53] shrink-0" />
                         <span>{event.venue}, {event.area}</span>
                       </div>
                     </div>
 
-                    {/* Planned Games chips - do not show for guest view */}
-                    {isAuthenticated && event.plannedGames.length > 0 && (
-                      <div className="pt-2">
-                        <span className="text-[11px] uppercase font-bold tracking-wider text-[#94A3B8] mb-1.5 flex items-center gap-1.5">
-                          <Dices className="w-3.5 h-3.5 text-[#FFD230]" />
-                          Featured Tables
-                        </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {event.plannedGames.map(gameId => {
-                            const game = games.find(g => g.id === gameId);
-                            return (
-                              <span
-                                key={gameId}
-                                className="text-[11px] px-2.5 py-1 rounded-lg bg-[#1A255C] text-[#F8FAFC] border border-[#283677] font-medium"
-                              >
-                                {game ? game.name : gameId}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
+                    {/* Planned Games summary - do not show for guest view */}
+                    {isAuthenticated && event.plannedGames.length > 0 && (() => {
+                      const featuredNames = event.plannedGames
+                        .slice(0, 3)
+                        .map(gameId => games.find(g => g.id === gameId)?.name || gameId);
+                      const extraCount = event.plannedGames.length - featuredNames.length;
+                      return (
+                        <p className="text-xs text-[#4A4C5C] pt-1 flex items-center gap-1.5 truncate">
+                          <Dices className="w-3.5 h-3.5 text-[#945D06] shrink-0" />
+                          <span className="truncate">
+                            <span className="text-[#1B1D2A] font-semibold">Featured:</span>{' '}
+                            {featuredNames.join(', ')}
+                            {extraCount > 0 ? ` + ${extraCount} more` : ''}
+                          </span>
+                        </p>
+                      );
+                    })()}
+                    {/* Subtle animated capacity progress */}
+                    <div className="h-1.5 w-full rounded-full bg-[#F7F1E3] overflow-hidden">
+                      <AnimatedBar
+                        percent={fillPercent}
+                        className={`h-full rounded-full ${
+                          availableSeats <= 5 ? 'bg-[#E85D1A]' : 'bg-[#226F53]'
+                        }`}
+                      />
+                    </div>
                   </div>
 
-                  <div className="pt-3 border-t border-[#202B61] flex items-center justify-between gap-3">
+                  <div className="pt-4 border-t border-[#1B1D2A]/10 flex items-center justify-between gap-3">
                     <button
                       onClick={() => setSelectedEvent(event)}
-                      className="text-xs font-semibold text-[#94A3B8] hover:text-white transition-colors"
+                      className="text-xs font-bold text-[#182A5C] hover:text-[#E85D1A] link-wavy cursor-pointer"
                     >
-                      View Full Details
+                      View Details
                     </button>
 
                     {!isAuthenticated ? (
                       <button
                         id={`btn-register-participant-first-${event.id}`}
                         onClick={() => openAuthModal('register', event.id)}
-                        className="px-4 py-2 rounded-xl text-xs font-heading font-bold bg-[#FF751F] text-white hover:bg-[#E66310] shadow-sm shadow-[#FF751F]/25 transition-all flex items-center gap-1.5 active:scale-95"
+                        className="btn-tactile-orange px-5 py-2.5 text-xs font-heading font-bold flex items-center gap-1.5 cursor-pointer"
                       >
                         <UserPlus className="w-3.5 h-3.5" />
-                        <span>Join our community</span>
+                        <span>Join Community</span>
                       </button>
                     ) : (
                       <button
@@ -575,35 +658,18 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
                           }
                         }}
                         disabled={!isRegistered && (event.status !== 'upcoming' || availableSeats <= 0)}
-                        className={`relative px-4 py-2 rounded-xl text-xs font-heading font-bold flex items-center justify-center gap-2 transition-all duration-700 cubic-bezier(0.34, 1.56, 0.64, 1) transform select-none active:scale-95 ${
+                        className={`relative px-5 py-2.5 text-xs font-heading font-bold flex items-center justify-center gap-2 select-none cursor-pointer ${
                           recentlyRegisteredEventId === event.id
-                            ? 'bg-[#4AB4A4] text-[#10173E] animate-rsvp-success scale-105 shadow-xl shadow-[#4AB4A4]/40 ring-4 ring-[#4AB4A4]/60 ring-offset-2 ring-offset-[#151E4D]'
+                            ? 'btn-tactile-green animate-rsvp-success'
                             : isRegistered
-                            ? 'bg-[#4AB4A4]/15 hover:bg-[#4AB4A4]/25 text-[#4AB4A4] border border-[#4AB4A4]/30 shadow-sm hover:scale-[1.02]'
+                            ? 'rounded-full bg-[#E6F4EE] hover:bg-[#D5ECE1] text-[#1B5E44] border border-[#226F53]/30 transition-colors'
                             : event.status === 'upcoming' && availableSeats > 0
-                            ? 'bg-[#FF751F] hover:bg-[#E66310] text-white shadow-sm shadow-[#FF751F]/25 hover:shadow-[#FF751F]/40 hover:scale-[1.02]'
-                            : 'bg-[#1A255C] text-[#64748B] cursor-not-allowed border border-[#283677]'
+                            ? 'btn-tactile-orange'
+                            : 'rounded-full bg-[#F7F1E3] text-[#6B6E80] cursor-not-allowed border border-[#1B1D2A]/10'
                         }`}
                         title={isRegistered ? 'View your digital QR pass' : 'RSVP for this meetup'}
                       >
-                        {/* Animated pulsing dot on recent success */}
-                        {recentlyRegisteredEventId === event.id && (
-                          <span className="absolute -top-1 -right-1 flex h-3 w-3">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#4AB4A4] opacity-75"></span>
-                            <span className="relative inline-flex rounded-full h-3 w-3 bg-[#FFD230]"></span>
-                          </span>
-                        )}
-
-                        {/* Icon with smooth rotate/scale morph */}
-                        <span
-                          className={`inline-flex items-center justify-center transition-all duration-500 transform ${
-                            recentlyRegisteredEventId === event.id
-                              ? 'scale-125 rotate-[360deg] text-[#10173E]'
-                              : isRegistered
-                              ? 'scale-100 text-[#4AB4A4]'
-                              : 'scale-100 text-white'
-                          }`}
-                        >
+                        <span className="inline-flex items-center justify-center">
                           {isRegistered ? (
                             <CheckCircle2 className="w-4 h-4" />
                           ) : (
@@ -611,12 +677,11 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
                           )}
                         </span>
 
-                        {/* Label with smooth text morph */}
-                        <span className="transition-all duration-300 whitespace-nowrap">
+                        <span className="whitespace-nowrap">
                           {recentlyRegisteredEventId === event.id
-                            ? '🎉 RSVP Confirmed!'
+                            ? 'RSVP Confirmed'
                             : isRegistered
-                            ? '✓ Registered • View Pass'
+                            ? 'Registered · View Pass'
                             : event.status !== 'upcoming'
                             ? 'Event Completed'
                             : availableSeats <= 0
@@ -626,127 +691,124 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
                       </button>
                     )}
                   </div>
-                </div>
+                </StaggerItem>
               );
             })}
-        </div>
+        </StaggerContainer>
       )}
 
       {/* View: My Registrations */}
       {activeSubTab === 'my-events' && (
         <div className="space-y-4">
           {!isAuthenticated ? (
-            <div className="p-8 rounded-2xl bg-[#151E4D] border border-[#283677] text-center space-y-4 shadow-sm">
-              <div className="w-14 h-14 rounded-2xl bg-[#FF751F]/15 text-[#FF751F] flex items-center justify-center mx-auto border border-[#FF751F]/25">
-                <Ticket className="w-7 h-7" />
-              </div>
-              <div className="space-y-1">
-                <h4 className="text-lg font-heading font-bold text-white">Guest Visitor Mode</h4>
-                <p className="text-xs text-[#94A3B8] max-w-md mx-auto leading-relaxed">
-                  You are exploring as a guest visitor. Register as a participant to reserve your spots at upcoming Pune cafes, unlock your personalized digital QR entry passes, and track all your event bookings.
+            <div className="p-8 sm:p-10 card-cushion text-center space-y-4">
+              <div className="space-y-1.5">
+                <h4 className="text-xl font-heading font-extrabold text-[#1B1D2A]">Sign in to view registrations</h4>
+                <p className="text-xs text-[#4A4C5C] max-w-md mx-auto leading-relaxed">
+                  Create a free account or sign in to reserve seats at upcoming Pune meetups and access your QR passes.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                 <button
                   id="btn-guest-events-register"
                   onClick={() => openAuthModal('register')}
-                  className="px-5 py-2.5 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white text-xs font-heading font-bold shadow-sm shadow-[#FF751F]/20 transition-all"
+                  className="btn-tactile-orange px-6 py-2.5 text-xs font-heading font-bold cursor-pointer"
                 >
-                  Join Community — Register Free
+                  Join Community
                 </button>
                 <button
                   id="btn-guest-events-login"
                   onClick={() => openAuthModal('login')}
-                  className="px-4 py-2.5 rounded-xl bg-[#1A255C] border border-[#283677] text-[#94A3B8] text-xs font-semibold hover:text-white transition-colors"
+                  className="btn-tactile-cream px-5 py-2.5 text-xs font-bold cursor-pointer"
                 >
-                  Existing Member Sign In
+                  Sign In
                 </button>
               </div>
             </div>
           ) : myRegistrations.length === 0 ? (
-            <div className="p-8 rounded-2xl bg-[#151E4D] border border-[#283677] text-center space-y-3">
-              <Calendar className="w-10 h-10 text-[#64748B] mx-auto" />
-              <h4 className="text-base font-heading font-bold text-white">No active registrations</h4>
-              <p className="text-xs text-[#94A3B8] max-w-sm mx-auto">
-                You haven't registered for any upcoming Social Shuffle meetups yet. Browse upcoming events to reserve your spot!
+            <div className="p-8 sm:p-10 card-cushion text-center space-y-3">
+              <Calendar className="w-9 h-9 text-[#6B6E80] mx-auto" />
+              <h4 className="text-lg font-heading font-extrabold text-[#1B1D2A]">No active registrations</h4>
+              <p className="text-xs text-[#4A4C5C] max-w-sm mx-auto">
+                You haven&apos;t registered for any upcoming Social Shuffle meetups yet.
               </p>
               <button
                 onClick={() => setActiveSubTab('upcoming')}
-                className="px-4 py-2 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white text-xs font-heading font-bold shadow-sm transition-colors"
+                className="btn-tactile-orange px-5 py-2.5 text-xs font-heading font-bold cursor-pointer"
               >
                 Browse Upcoming Meetups
               </button>
             </div>
           ) : (
-            myRegistrations.map(reg => {
+            <StaggerContainer className="space-y-4">
+            {myRegistrations.map(reg => {
               const event = events.find(e => e.id === reg.eventId);
               return (
-                <div
+                <StaggerItem
                   key={reg.id}
-                  className="p-5 rounded-2xl bg-[#151E4D] border border-[#283677] flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm"
+                  className="p-5 sm:p-6 card-cushion card-interactive flex flex-col md:flex-row md:items-center justify-between gap-4"
                 >
                   <div className="space-y-2">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-bold text-[#FF751F]">
-                        Registration #{reg.id}
+                    <div className="flex items-center gap-2 flex-wrap text-xs">
+                      <span className="font-bold text-[#226F53]">
+                        {reg.attendanceStatus === 'Checked In' ? 'Checked In' : 'Confirmed Booking'}
                       </span>
-                      <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-[#4AB4A4]/10 text-[#4AB4A4] border border-[#4AB4A4]/20">
-                        {reg.attendanceStatus === 'Checked In' ? '✓ Checked In' : 'Confirmed Booking'}
-                      </span>
-                      <span className="text-xs px-2 py-0.5 rounded-md bg-[#1A255C] text-[#CBD5E1] border border-[#283677]">
+                      <span className="text-[#1B1D2A]/25" aria-hidden="true">·</span>
+                      <span className="text-[#4A4C5C] font-semibold tabular-nums">
                         {reg.paxCount} {reg.paxCount > 1 ? 'Participants' : 'Participant (Solo)'}
                       </span>
                     </div>
 
-                    <h3 className="text-base font-heading font-bold text-white">
+                    <h3 className="text-lg font-heading font-extrabold text-[#1B1D2A]">
                       {event?.title || `Event #${reg.eventId}`}
                     </h3>
 
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#94A3B8]">
-                      <span>📅 {event?.time}</span>
-                      <span>📍 {event?.venue}, {event?.area}</span>
-                      <span>💳 Payment: {reg.paymentStatus}</span>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#4A4C5C]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-[#E85D1A]" />
+                        {event?.time}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-[#226F53]" />
+                        {event?.venue}, {event?.area}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <CreditCard className="w-3.5 h-3.5 text-[#945D06]" />
+                        {reg.paymentStatus}
+                      </span>
                     </div>
 
                     {reg.guests.length > 0 && (
-                      <div className="text-xs text-[#94A3B8] pt-1">
-                        <span className="font-semibold text-white">Additional Participants: </span>
+                      <div className="text-xs text-[#4A4C5C] pt-0.5">
+                        <span className="font-semibold text-[#1B1D2A]">Guests: </span>
                         {reg.guests.map(g => g.name || 'Participant').join(', ')}
                       </div>
                     )}
 
                     {reg.notes && (
-                      <div className="text-xs text-[#94A3B8] italic">
-                        Notes: "{reg.notes}"
+                      <div className="text-xs text-[#6B6E80] italic">
+                        &ldquo;{reg.notes}&rdquo;
                       </div>
                     )}
 
-                    {/* Attended Meetup: Games Played Chips */}
+                    {/* Attended Meetup: Games Played Summary */}
                     {(reg.attendanceStatus === 'Checked In' || event?.status === 'completed') && (
-                      <div className="pt-2 border-t border-[#202B61]">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] font-bold text-[#94A3B8] flex items-center gap-1 mr-1">
-                            <Dices className="w-3.5 h-3.5 text-[#FFD230]" />
-                            Games Played ({(reg.gamesPlayed || []).length}):
+                      <div className="pt-2 border-t border-[#1B1D2A]/10 text-xs flex items-start gap-1.5 text-[#1B1D2A]">
+                        <Dices className="w-3.5 h-3.5 text-[#945D06] shrink-0 mt-0.5" />
+                        {(reg.gamesPlayed || []).length === 0 ? (
+                          <span className="text-[#6B6E80] italic">
+                            No games logged yet — click Log Games Played.
                           </span>
-                          {(reg.gamesPlayed || []).length === 0 ? (
-                            <span className="text-[11px] text-[#64748B] italic">
-                              No games logged yet — click Log Games Played!
+                        ) : (
+                          <span>
+                            <span className="text-[#4A4C5C] font-semibold tabular-nums">
+                              Games Played ({(reg.gamesPlayed || []).length}):{' '}
                             </span>
-                          ) : (
-                            (reg.gamesPlayed || []).map(gid => {
-                              const g = games.find(game => game.id === gid);
-                              return (
-                                <span
-                                  key={gid}
-                                  className="text-[11px] px-2 py-0.5 rounded-md bg-[#1A255C] text-[#CBD5E1] border border-[#283677] font-medium"
-                                >
-                                  {g ? g.name : gid}
-                                </span>
-                              );
-                            })
-                          )}
-                        </div>
+                            {(reg.gamesPlayed || [])
+                              .map(gid => games.find(game => game.id === gid)?.name || gid)
+                              .join(', ')}
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>
@@ -756,10 +818,10 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
                       <button
                         id={`btn-reg-log-games-${reg.id}`}
                         onClick={() => setLoggingGamesReg({ registration: reg, event })}
-                        className="px-3 py-1.5 rounded-lg bg-[#4AB4A4]/10 hover:bg-[#4AB4A4]/20 text-[#4AB4A4] border border-[#4AB4A4]/25 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                        className="px-3.5 py-2 rounded-full bg-[#E6F4EE] hover:bg-[#D5ECE1] text-[#1B5E44] border border-[#226F53]/30 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                         title="Add which board games you played during this meetup"
                       >
-                        <Dices className="w-3.5 h-3.5 text-[#4AB4A4]" />
+                        <Dices className="w-3.5 h-3.5 text-[#226F53]" />
                         <span>{(reg.gamesPlayed || []).length > 0 ? 'Edit Games Played' : 'Log Games Played'}</span>
                       </button>
                     )}
@@ -769,9 +831,9 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
                         setActiveTicketReg(reg);
                         setShowTicketModal(true);
                       }}
-                      className="px-3 py-1.5 rounded-lg bg-[#1A255C] hover:bg-[#202B61] text-white border border-[#283677] text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                      className="btn-tactile-navy px-4 py-2 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                     >
-                      <QrCode className="w-3.5 h-3.5 text-[#FFD230]" />
+                      <QrCode className="w-3.5 h-3.5 text-[#F8D987]" />
                       <span>QR Ticket</span>
                     </button>
 
@@ -779,542 +841,585 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
                       <>
                         <button
                           onClick={() => openGoogleCalendar(event, reg)}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#1A255C] hover:bg-[#202B61] text-[#94A3B8] hover:text-white border border-[#283677] text-xs font-semibold flex items-center gap-1 transition-colors"
+                          className="btn-tactile-cream px-3.5 py-2 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                           title="Add this event to Google Calendar for automatic reminders"
                         >
-                          <Calendar className="w-3.5 h-3.5 text-[#FF751F]" />
+                          <Calendar className="w-3.5 h-3.5 text-[#E85D1A]" />
                           <span>Google Calendar</span>
                         </button>
                         <button
-                          onClick={() => openGoogleMaps(event.venue, event.address)}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#1A255C] hover:bg-[#202B61] text-[#94A3B8] hover:text-white border border-[#283677] text-xs font-semibold flex items-center gap-1 transition-colors"
+                          onClick={() => openEventGoogleMaps(event)}
+                          className="btn-tactile-cream px-3.5 py-2 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                           title="View venue on Google Maps"
                         >
-                          <MapPin className="w-3.5 h-3.5 text-[#4AB4A4]" />
+                          <MapPin className="w-3.5 h-3.5 text-[#226F53]" />
                           <span>Maps</span>
                         </button>
                       </>
                     )}
                   </div>
-                </div>
+                </StaggerItem>
               );
-            })
+            })}
+            </StaggerContainer>
           )}
         </div>
       )}
+      </DirectionalTabPanel>
 
       {/* Registration Modal (Interactive Flow with Pax count & guest names) */}
       {showRegisterModal && registeringEvent && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#151E4D] border border-[#283677] rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-[#202B61]">
+        <div
+          onClick={() => setShowRegisterModal(false)}
+          className="fixed inset-0 z-50 bg-[#0C1740]/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-enter cursor-pointer"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="bg-[#FDFCF4] border border-[#1B1D2A]/14 rounded-[26px] max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto modal-panel-enter cursor-default"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-[#1B1D2A]/10">
               <div>
-                <h3 className="text-lg font-heading font-bold text-white">Register for Social Shuffle</h3>
-                <p className="text-xs text-[#94A3B8] mt-0.5">{registeringEvent.title}</p>
+                <h3 className="text-lg font-heading font-extrabold text-[#1B1D2A]">Register for Social Shuffle</h3>
+                <p className="text-xs text-[#4A4C5C] mt-0.5">{registeringEvent.title}</p>
               </div>
-              <button
-                onClick={() => setShowRegisterModal(false)}
-                className="text-[#64748B] hover:text-white p-1 rounded-lg"
-              >
-                ✕
-              </button>
-            </div>
-
-            {regFeedback && (
-              <div
-                className={`p-3 rounded-xl text-xs font-medium flex items-center gap-2 ${
-                  regFeedback.success
-                    ? 'bg-[#4AB4A4]/15 border border-[#4AB4A4]/30 text-[#4AB4A4]'
-                    : 'bg-rose-500/15 border border-rose-500/30 text-rose-300'
-                }`}
-              >
-                {regFeedback.success ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-                <span>{regFeedback.message}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleConfirmRegistration} className="space-y-4 text-xs">
-              {/* Event snapshot */}
-              <div className="p-3.5 rounded-xl bg-[#1A255C] border border-[#283677] space-y-1">
-                <div className="flex justify-between font-medium text-[#94A3B8]">
-                  <span>Venue & Locality:</span>
-                  <span className="text-white font-bold">{registeringEvent.venue}, {registeringEvent.area}</span>
-                </div>
-                <div className="flex justify-between font-medium text-[#94A3B8]">
-                  <span>Date & Time:</span>
-                  <span className="text-white">{registeringEvent.time}</span>
-                </div>
-                <div className="flex justify-between font-medium text-[#94A3B8]">
-                  <span>Ticket Price:</span>
-                  <span className="text-[#FFD230] font-bold">₹{registeringEvent.ticketPrice} per person</span>
-                </div>
-              </div>
-
-              {/* Total Number of Participants Selector */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-white font-heading font-bold text-xs flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-[#FF751F]" />
-                    <span>Total Number of Participants</span>
-                  </label>
-                  <span className="text-[11px] font-bold text-[#FF751F] bg-[#FF751F]/10 px-2 py-0.5 rounded-md border border-[#FF751F]/25">
-                    {totalParticipants} {totalParticipants === 1 ? 'Participant (Solo)' : 'Participants'}
-                  </span>
-                </div>
-
-                {/* Stepper with custom counter - Default and Minimum is 1 */}
-                <div className="flex items-center justify-between p-3 rounded-xl bg-[#10173E] border border-[#283677]">
-                  <div>
-                    <span className="text-xs text-white font-medium block">
-                      Number of Participants
-                    </span>
-                    <span className="text-[10px] text-[#94A3B8]">
-                      Default & minimum: 1 (Includes you as Participant #1)
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleTotalParticipantsChange(totalParticipants - 1)}
-                      disabled={totalParticipants <= 1}
-                      className="w-8 h-8 rounded-lg bg-[#1A255C] hover:bg-[#202B61] disabled:opacity-30 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors border border-[#283677]"
-                      title="Decrease participants (minimum 1)"
-                    >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <input
-                      type="number"
-                      min={1}
-                      max={12}
-                      value={totalParticipants}
-                      onChange={e => handleTotalParticipantsChange(parseInt(e.target.value, 10) || 1)}
-                      className="w-12 text-center bg-[#151E4D] border border-[#283677] rounded-lg py-1.5 text-xs text-white font-bold focus:border-[#FF751F] focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleTotalParticipantsChange(totalParticipants + 1)}
-                      disabled={totalParticipants >= 12}
-                      className="w-8 h-8 rounded-lg bg-[#FF751F] hover:bg-[#E66310] disabled:opacity-30 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors shadow-sm"
-                      title="Increase participants"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Validation error alert */}
-              {validationError && (
-                <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-                  <span>{validationError}</span>
-                </div>
-              )}
-
-              {/* Participant #1 (You / Lead) Profile */}
-              <div className="p-2.5 rounded-xl bg-[#1A255C] border border-[#283677] text-[#CBD5E1]">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-[#FF751F] flex items-center gap-1.5">
-                    <span className="w-4 h-4 rounded-full bg-[#FF751F]/20 border border-[#FF751F]/30 text-[9px] flex items-center justify-center text-[#FF751F] font-bold">
-                      1
-                    </span>
-                    Participant #1 (Lead / You)
-                  </span>
-                  <span className="text-[10px] text-[#4AB4A4] font-medium flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" /> Confirmed
-                  </span>
-                </div>
-                <div className="flex justify-between items-center mt-1 text-[11px] text-[#94A3B8] pl-5">
-                  <span className="font-bold text-white">{currentParticipant.name}</span>
-                  <span>{currentParticipant.phone} • {currentParticipant.area}</span>
-                </div>
-              </div>
-
-              {/* If value is 1 (Solo) */}
-              {totalParticipants === 1 ? (
-                <div className="p-3.5 rounded-xl bg-[#1A255C] border border-[#283677] flex items-start gap-2.5">
-                  <Sparkles className="w-4 h-4 text-[#FFD230] shrink-0 mt-0.5" />
-                  <div className="text-[11px] text-[#94A3B8] leading-relaxed">
-                    <strong className="text-white">Attending Solo:</strong> 1 seat reserved for <strong className="text-white">{currentParticipant.name}</strong>. No additional names required. Aman and Parimal will welcome you and seat you at a fun table with friendly people!
-                  </div>
-                </div>
-              ) : (
-                /* If they added in that value (totalParticipants > 1), ask for additional names only */
-                <div className="space-y-2.5 pt-1">
-                  <div>
-                    <label className="text-white font-heading font-bold text-xs flex items-center gap-1.5">
-                      <UserPlus className="w-3.5 h-3.5 text-[#FF751F]" />
-                      <span>Names for Additional Participants ({totalParticipants - 1})</span>
-                      <span className="text-[#FF751F] font-normal">*Required</span>
-                    </label>
-                    <span className="text-[10px] text-[#94A3B8]">
-                      Please enter the full name for each additional participant joining with you.
-                    </span>
-                  </div>
-
-                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                    {additionalParticipants.slice(0, totalParticipants - 1).map((p, idx) => {
-                      const participantNumber = idx + 2;
-                      return (
-                        <div
-                          key={p.id || idx}
-                          className={`p-2.5 rounded-xl border transition-all ${
-                            p.name.trim()
-                              ? 'bg-[#10173E] border-[#283677]'
-                              : validationError
-                              ? 'bg-[#10173E] border-rose-500/60 ring-1 ring-rose-500/40'
-                              : 'bg-[#10173E] border-[#283677]'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-[11px] font-bold text-[#FF751F] flex items-center gap-1.5">
-                              <span className="w-4 h-4 rounded-full bg-[#FF751F]/20 border border-[#FF751F]/30 text-[9px] flex items-center justify-center text-[#FF751F] font-bold">
-                                {participantNumber}
-                              </span>
-                              Participant #{participantNumber}
-                            </span>
-                            {p.name.trim() ? (
-                              <span className="text-[10px] text-[#4AB4A4] flex items-center gap-1 font-medium">
-                                <CheckCircle2 className="w-3 h-3" /> Name entered
-                              </span>
-                            ) : (
-                              <span className="text-[10px] text-[#FFD230] font-medium">
-                                Name required *
-                              </span>
-                            )}
-                          </div>
-
-                          <div>
-                            <input
-                              type="text"
-                              required
-                              placeholder={`Participant #${participantNumber} Full Name * (e.g. ${samplePuneNames[idx % samplePuneNames.length]})`}
-                              value={p.name}
-                              onChange={e => handleAdditionalParticipantNameChange(idx, e.target.value)}
-                              className={`w-full bg-[#151E4D] border rounded-lg px-3 py-2 text-white text-xs focus:outline-none transition-colors ${
-                                validationError && !p.name.trim()
-                                  ? 'border-rose-500 focus:border-rose-400'
-                                  : 'border-[#283677] focus:border-[#FF751F]'
-                              }`}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Special Game Requests or Seating Notes */}
-              <div>
-                <label className="block text-[#94A3B8] font-medium mb-1">
-                  Board Game Wishlist / Seating Notes (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={notes}
-                  onChange={e => setNotes(e.target.value)}
-                  placeholder="e.g. Please seat us at Catan, Coup, or Secret Hitler! First time playing modern board games."
-                  className="w-full bg-[#10173E] border border-[#283677] rounded-xl p-2.5 text-white text-xs focus:border-[#FF751F] focus:outline-none"
-                />
-              </div>
-
-              {/* Total Calculation */}
-              <div className="p-3.5 rounded-xl bg-[#1A255C] border border-[#283677] text-xs space-y-1">
-                <div className="flex items-center justify-between text-[#94A3B8]">
-                  <span>Total Participants:</span>
-                  <span className="font-bold text-white">{totalParticipants} {totalParticipants === 1 ? 'Participant' : 'Participants'} (PAX)</span>
-                </div>
-                <div className="flex items-center justify-between pt-1 border-t border-[#283677]">
-                  <div>
-                    <span className="text-white block font-medium">Total Amount Due</span>
-                    <span className="text-[10px] text-[#94A3B8]">{totalParticipants} ticket(s) × ₹{registeringEvent.ticketPrice}</span>
-                  </div>
-                  <div className="text-base font-heading font-black text-[#FFD230]">
-                    ₹{totalParticipants * registeringEvent.ticketPrice}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex gap-3 pt-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsRegisterModalCollapsed(prev => !prev)}
+                  title={isRegisterModalCollapsed ? 'Expand modal' : 'Collapse modal'}
+                  className="text-[#4A4C5C] hover:text-[#1B1D2A] p-2 rounded-full bg-[#F7F1E3] hover:bg-[#EFE6D2] transition-colors cursor-pointer"
+                >
+                  <ChevronDown className={`w-4 h-4 transition-transform duration-150 ${isRegisterModalCollapsed ? '' : 'rotate-180'}`} />
+                </button>
                 <button
                   type="button"
                   onClick={() => setShowRegisterModal(false)}
-                  className="flex-1 py-2.5 rounded-xl border border-[#283677] text-[#94A3B8] font-semibold hover:bg-[#1A255C] hover:text-white transition-colors"
+                  className="text-[#4A4C5C] hover:text-[#1B1D2A] p-2 rounded-full bg-[#F7F1E3] hover:bg-[#EFE6D2] transition-colors cursor-pointer"
+                  aria-label="Close registration modal"
                 >
-                  Cancel
-                </button>
-                <button
-                  id="btn-confirm-registration"
-                  type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-heading font-bold shadow-sm shadow-[#FF751F]/25 transition-all flex items-center justify-center gap-1.5"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>Proceed to Pay ₹{totalParticipants * registeringEvent.ticketPrice} via Razorpay</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-            </form>
+            </div>
+
+            {!isRegisterModalCollapsed && (
+              <>
+                {regFeedback && (
+                  <div
+                    className={`p-3.5 rounded-2xl text-xs font-semibold flex items-center gap-2 ${
+                      regFeedback.success
+                        ? 'bg-[#E6F4EE] border border-[#226F53]/30 text-[#1B5E44]'
+                        : 'bg-[#FDE8E8] border border-[#D61E26]/30 text-[#9B1C1C]'
+                    }`}
+                  >
+                    {regFeedback.success ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
+                    <span>{regFeedback.message}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleConfirmRegistration} className="space-y-4 text-xs">
+                  {/* Event snapshot */}
+                  <div className="p-4 rounded-[18px] bg-[#F7F1E3] border border-[#1B1D2A]/10 space-y-1.5">
+                    <div className="flex justify-between font-medium text-[#4A4C5C]">
+                      <span>Venue &amp; Locality:</span>
+                      <span className="text-[#1B1D2A] font-bold text-right">{registeringEvent.venue}, {registeringEvent.area}</span>
+                    </div>
+                    <div className="flex justify-between font-medium text-[#4A4C5C]">
+                      <span>Date &amp; Time:</span>
+                      <span className="text-[#1B1D2A] font-semibold">{registeringEvent.time}</span>
+                    </div>
+                    <div className="flex justify-between font-medium text-[#4A4C5C]">
+                      <span>Ticket Price:</span>
+                      <span className="text-[#945D06] font-bold">₹{registeringEvent.ticketPrice} per person</span>
+                    </div>
+                  </div>
+
+                  {/* Total Number of Participants Selector */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[#1B1D2A] font-heading font-bold text-xs flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-[#E85D1A]" />
+                        <span>Total Number of Participants</span>
+                      </label>
+                      <span className="text-[11px] font-bold text-[#B8430D] bg-[#FDE4CF] px-2.5 py-0.5 rounded-full">
+                        {totalParticipants} {totalParticipants === 1 ? 'Participant (Solo)' : 'Participants'}
+                      </span>
+                    </div>
+
+                    {/* Stepper with custom counter - Default and Minimum is 1 */}
+                    <div className="flex items-center justify-between p-3.5 rounded-[18px] bg-white border border-[#1B1D2A]/12">
+                      <div>
+                        <span className="text-xs text-[#1B1D2A] font-semibold block">
+                          Number of Participants
+                        </span>
+                        <span className="text-[10px] text-[#6B6E80]">
+                          Default &amp; minimum: 1 (Includes you as Participant #1)
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleTotalParticipantsChange(totalParticipants - 1)}
+                          disabled={totalParticipants <= 1}
+                          className="w-8 h-8 rounded-full bg-[#F7F1E3] hover:bg-[#EFE6D2] disabled:opacity-35 disabled:cursor-not-allowed text-[#1B1D2A] flex items-center justify-center transition-colors border border-[#1B1D2A]/12 cursor-pointer"
+                          title="Decrease participants (minimum 1)"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <input
+                          type="number"
+                          min={1}
+                          max={12}
+                          value={totalParticipants}
+                          onChange={e => handleTotalParticipantsChange(parseInt(e.target.value, 10) || 1)}
+                          className="w-12 text-center bg-[#FDFCF4] border border-[#1B1D2A]/16 rounded-xl py-1.5 text-xs text-[#1B1D2A] font-bold focus:border-[#182A5C] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleTotalParticipantsChange(totalParticipants + 1)}
+                          disabled={totalParticipants >= 12}
+                          className="w-8 h-8 rounded-full bg-[#E85D1A] hover:bg-[#D95111] disabled:opacity-35 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors shadow-sm cursor-pointer"
+                          title="Increase participants"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Validation error alert */}
+                  {validationError && (
+                    <div className="p-3 rounded-2xl bg-[#FDE8E8] border border-[#D61E26]/30 text-[#9B1C1C] text-xs font-medium flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 text-[#D61E26]" />
+                      <span>{validationError}</span>
+                    </div>
+                  )}
+
+                  {/* Participant #1 (You / Lead) Profile */}
+                  <div className="p-3.5 rounded-[18px] bg-[#F7F1E3] border border-[#1B1D2A]/10 text-[#1B1D2A]">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-[#E85D1A] flex items-center gap-1.5">
+                        <span className="w-4 h-4 rounded-full bg-[#E85D1A] text-[9px] flex items-center justify-center text-white font-bold">
+                          1
+                        </span>
+                        Participant #1 (Lead / You)
+                      </span>
+                      <span className="text-[10px] text-[#226F53] font-bold flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" /> Confirmed
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center mt-1 text-[11px] text-[#4A4C5C] pl-5">
+                      <span className="font-bold text-[#1B1D2A]">{currentParticipant.name}</span>
+                      <span>{currentParticipant.phone} • {currentParticipant.area}</span>
+                    </div>
+                  </div>
+
+                  {/* If value is 1 (Solo) */}
+                  {totalParticipants === 1 ? (
+                    <div className="p-3.5 rounded-[18px] bg-white border border-[#1B1D2A]/10 flex items-start gap-2.5">
+                      <Users className="w-4 h-4 text-[#945D06] shrink-0 mt-0.5" />
+                      <div className="text-[11px] text-[#4A4C5C] leading-relaxed">
+                        <strong className="text-[#1B1D2A]">Attending Solo:</strong> 1 seat reserved for <strong className="text-[#1B1D2A]">{currentParticipant.name}</strong>. No additional names required. Parimal and Diksha will welcome you and seat you at a fun table with friendly people.
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 pt-1">
+                      <div>
+                        <label className="text-[#1B1D2A] font-heading font-bold text-xs flex items-center gap-1.5">
+                          <UserPlus className="w-3.5 h-3.5 text-[#E85D1A]" />
+                          <span>Names for Additional Participants ({totalParticipants - 1})</span>
+                          <span className="text-[#E85D1A] font-semibold">*Required</span>
+                        </label>
+                        <span className="text-[10px] text-[#6B6E80]">
+                          Please enter the full name for each additional participant joining with you.
+                        </span>
+                      </div>
+
+                      <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                        {additionalParticipants.slice(0, totalParticipants - 1).map((p, idx) => {
+                          const participantNumber = idx + 2;
+                          return (
+                            <div
+                              key={p.id || idx}
+                              className={`p-3 rounded-[16px] border transition-all ${
+                                p.name.trim()
+                                  ? 'bg-white border-[#1B1D2A]/12'
+                                  : validationError
+                                  ? 'bg-[#FDE8E8]/50 border-[#D61E26]/60'
+                                  : 'bg-white border-[#1B1D2A]/12'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between mb-1.5">
+                                <span className="text-[11px] font-bold text-[#E85D1A] flex items-center gap-1.5">
+                                  <span className="w-4 h-4 rounded-full bg-[#FDE4CF] text-[9px] flex items-center justify-center text-[#B8430D] font-bold">
+                                    {participantNumber}
+                                  </span>
+                                  Participant #{participantNumber}
+                                </span>
+                                {p.name.trim() ? (
+                                  <span className="text-[10px] text-[#226F53] flex items-center gap-1 font-bold">
+                                    <CheckCircle2 className="w-3 h-3" /> Name entered
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] text-[#945D06] font-semibold">
+                                    Name required *
+                                  </span>
+                                )}
+                              </div>
+
+                              <div>
+                                <input
+                                  type="text"
+                                  required
+                                  placeholder={`Participant #${participantNumber} Full Name * (e.g. ${samplePuneNames[idx % samplePuneNames.length]})`}
+                                  value={p.name}
+                                  onChange={e => handleAdditionalParticipantNameChange(idx, e.target.value)}
+                                  className={`w-full bg-[#FDFCF4] border rounded-xl px-3 py-2 text-[#1B1D2A] placeholder-[#8C8F9E] text-xs focus:outline-none transition-colors ${
+                                    validationError && !p.name.trim()
+                                      ? 'border-[#D61E26]'
+                                      : 'border-[#1B1D2A]/16 focus:border-[#182A5C]'
+                                  }`}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Special Game Requests or Seating Notes */}
+                  <div>
+                    <label className="block text-[#1B1D2A] font-semibold mb-1">
+                      Board Game Wishlist / Seating Notes (Optional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={notes}
+                      onChange={e => setNotes(e.target.value)}
+                      placeholder="e.g. Please seat us at Catan, Coup, or Secret Hitler! First time playing modern board games."
+                      className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl p-3 text-[#1B1D2A] placeholder-[#8C8F9E] text-xs focus:border-[#182A5C] focus:outline-none"
+                    />
+                  </div>
+
+                  {/* Total Calculation */}
+                  <div className="p-4 rounded-[18px] bg-[#182A5C] text-[#FDFCF4] text-xs space-y-1.5">
+                    <div className="flex items-center justify-between text-[#C7D2FE]">
+                      <span>Total Participants:</span>
+                      <span className="font-bold text-white">{totalParticipants} {totalParticipants === 1 ? 'Participant' : 'Participants'} (PAX)</span>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-white/15">
+                      <div>
+                        <span className="text-white block font-bold">Total Amount Due</span>
+                        <span className="text-[10px] text-[#C7D2FE]">{totalParticipants} ticket(s) × ₹{registeringEvent.ticketPrice}</span>
+                      </div>
+                      <div className="text-lg font-heading font-extrabold text-[#F8D987] tabular-nums">
+                        ₹{totalParticipants * registeringEvent.ticketPrice}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowRegisterModal(false)}
+                      className="btn-tactile-cream flex-1 py-2.5 font-bold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      id="btn-confirm-registration"
+                      type="submit"
+                      className="btn-tactile-orange flex-1 py-2.5 font-heading font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Proceed to Pay ₹{totalParticipants * registeringEvent.ticketPrice}</span>
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
           </div>
         </div>
       )}
 
       {/* Razorpay Payment Gateway Modal */}
       {razorpayGatewayModal && (
-        <div className="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
-          <div className="bg-[#151E4D] border border-[#283677] rounded-3xl max-w-md w-full shadow-2xl overflow-hidden relative text-[#F8FAFC] flex flex-col max-h-[92vh]">
+        <div
+          onClick={() => {
+            if (!paymentProcessing) handleCancelPayment();
+          }}
+          className="fixed inset-0 bg-[#0C1740]/65 backdrop-blur-md flex items-center justify-center p-4 z-50 modal-backdrop-enter cursor-pointer"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="bg-[#FDFCF4] border border-[#1B1D2A]/14 rounded-[26px] max-w-md w-full shadow-2xl overflow-hidden relative text-[#1B1D2A] flex flex-col max-h-[92vh] modal-panel-enter cursor-default"
+          >
             {/* Razorpay Brand Header */}
-            <div className="bg-gradient-to-r from-[#002970] via-[#022c6b] to-[#0b2447] p-4 text-white border-b border-[#283677]">
+            <div className="bg-[#182A5C] p-5 text-[#FDFCF4] border-b border-[#0C1740]">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-blue-500 text-white font-black flex items-center justify-center text-base shadow-lg shadow-blue-500/40">
+                  <div className="w-9 h-9 rounded-xl bg-[#2F6BFF] text-white font-black flex items-center justify-center text-base">
                     R
                   </div>
                   <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-heading font-bold text-sm tracking-wider text-white">RAZORPAY</span>
-                      <span className="text-[9px] bg-blue-400/20 text-blue-200 font-bold px-1.5 py-0.5 rounded border border-blue-400/30 flex items-center gap-0.5">
-                        <ShieldCheck className="w-2.5 h-2.5 text-[#4AB4A4]" />
-                        TRUSTED
-                      </span>
-                    </div>
-                    <span className="text-[11px] text-blue-200 block font-medium">Social Shuffle Pune</span>
+                    <span className="font-heading font-bold text-sm text-white block">Razorpay Checkout</span>
+                    <span className="text-[11px] text-[#C7D2FE] block font-medium">Social Shuffle Pune</span>
                   </div>
                 </div>
-                <div className="text-right">
-                  <div className="text-[10px] text-blue-300 flex items-center justify-end gap-1 font-semibold">
-                    <Lock className="w-2.5 h-2.5 text-[#4AB4A4]" />
-                    <span>256-Bit SSL Secured</span>
+                <div className="flex items-center gap-3">
+                  <div className="text-right">
+                    <div className="text-[11px] text-[#C7D2FE] flex items-center justify-end gap-1 font-medium">
+                      <Lock className="w-3 h-3 text-[#6EE7B7]" />
+                      <span>Secured</span>
+                    </div>
+                    <div className="text-lg font-heading font-extrabold text-[#F8D987] tabular-nums">
+                      ₹{razorpayGatewayModal.totalAmount}
+                    </div>
                   </div>
-                  <div className="text-lg font-heading font-bold text-[#FFD230]">
-                    ₹{razorpayGatewayModal.totalAmount}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsPaymentModalCollapsed(prev => !prev)}
+                    title={isPaymentModalCollapsed ? 'Expand modal' : 'Collapse modal'}
+                    className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+                  >
+                    <ChevronDown className={`w-4 h-4 transition-transform duration-150 ${isPaymentModalCollapsed ? '' : 'rotate-180'}`} />
+                  </button>
                 </div>
               </div>
             </div>
 
-            {/* Order snapshot */}
-            <div className="p-3 bg-[#10173E] border-b border-[#283677] text-xs flex items-center justify-between">
-              <div>
-                <span className="font-heading font-bold text-white block">{razorpayGatewayModal.event.title}</span>
-                <span className="text-[11px] text-[#94A3B8]">
-                  {razorpayGatewayModal.totalParticipants} Participant{razorpayGatewayModal.totalParticipants > 1 ? 's' : ''} • {razorpayGatewayModal.event.time}
-                </span>
-              </div>
-              <div className="text-right">
-                <span className="text-[10px] text-[#64748B] block">Order Ref:</span>
-                <span className="font-mono text-[10px] text-[#FF751F] font-bold">{razorpayGatewayModal.orderId}</span>
-              </div>
-            </div>
-
-            {/* Payment Method Selector & Interactive Gateway */}
-            <div className="p-4 space-y-4 overflow-y-auto flex-1 text-xs">
-              <div className="flex rounded-xl bg-[#10173E] p-1 border border-[#283677]">
-                <button
-                  type="button"
-                  onClick={() => setSelectedMethod('upi')}
-                  className={`flex-1 py-2 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-all ${
-                    selectedMethod === 'upi' ? 'bg-[#FF751F] text-white shadow-sm' : 'text-[#94A3B8] hover:text-white'
-                  }`}
-                >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>UPI / QR</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedMethod('card')}
-                  className={`flex-1 py-2 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-all ${
-                    selectedMethod === 'card' ? 'bg-[#FF751F] text-white shadow-sm' : 'text-[#94A3B8] hover:text-white'
-                  }`}
-                >
-                  <CreditCard className="w-3.5 h-3.5" />
-                  <span>Cards</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedMethod('netbanking')}
-                  className={`flex-1 py-2 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-all ${
-                    selectedMethod === 'netbanking' ? 'bg-[#FF751F] text-white shadow-sm' : 'text-[#94A3B8] hover:text-white'
-                  }`}
-                >
-                  <Building className="w-3.5 h-3.5" />
-                  <span>NetBanking</span>
-                </button>
-              </div>
-
-              {/* UPI Tab */}
-              {selectedMethod === 'upi' && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-4 gap-2 text-center text-[11px] font-bold">
-                    {['Google Pay', 'PhonePe', 'Paytm', 'BHIM UPI'].map(app => (
-                      <div
-                        key={app}
-                        onClick={() => setUpiIdInput(`${currentParticipant.phone || '9876543210'}@${app.toLowerCase().replace(/\s+/g, '')}`)}
-                        className="p-2.5 rounded-xl bg-[#1A255C] border border-[#283677] hover:border-[#FF751F] cursor-pointer transition-all hover:bg-[#202B61] flex flex-col items-center"
-                      >
-                        <div className="w-7 h-7 rounded-full bg-[#FF751F]/15 text-[#FF751F] flex items-center justify-center mb-1 text-xs">
-                          ⚡
-                        </div>
-                        <span className="text-[10px] text-[#CBD5E1]">{app}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-[#94A3B8]">UPI ID / VPA</label>
-                    <input
-                      type="text"
-                      value={upiIdInput}
-                      onChange={e => setUpiIdInput(e.target.value)}
-                      placeholder="e.g. shuffler@okhdfcbank"
-                      className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-xs text-white focus:border-[#FF751F] focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="p-3 rounded-xl bg-[#1A255C] border border-[#283677] flex items-center gap-3">
-                    <div className="w-12 h-12 bg-white rounded-lg p-1 shrink-0 flex items-center justify-center">
-                      <QrCode className="w-10 h-10 text-slate-900" />
-                    </div>
-                    <div>
-                      <span className="font-heading font-bold text-white text-xs block">Instant Razorpay UPI QR</span>
-                      <span className="text-[10px] text-[#94A3B8]">Accepts Google Pay, PhonePe, Paytm, CRED or any BHIM app</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Cards Tab */}
-              {selectedMethod === 'card' && (
-                <div className="space-y-2.5">
+            {!isPaymentModalCollapsed && (
+              <>
+                {/* Order snapshot */}
+                <div className="px-5 py-3 bg-[#F7F1E3] border-b border-[#1B1D2A]/10 text-xs flex items-center justify-between gap-2">
                   <div>
-                    <label className="text-[11px] font-semibold text-[#94A3B8]">Card Number</label>
-                    <input
-                      type="text"
-                      readOnly
-                      value="•••• •••• •••• 4242"
-                      className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-xs text-white"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-[11px] font-semibold text-[#94A3B8]">Expiry</label>
-                      <input
-                        type="text"
-                        readOnly
-                        value="12 / 28"
-                        className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-xs text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-semibold text-[#94A3B8]">CVV</label>
-                      <input
-                        type="text"
-                        readOnly
-                        value="•••"
-                        className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-xs text-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* NetBanking Tab */}
-              {selectedMethod === 'netbanking' && (
-                <div className="grid grid-cols-3 gap-2">
-                  {['HDFC Bank', 'ICICI Bank', 'State Bank of India', 'Axis Bank', 'Kotak Bank', 'Punjab National'].map(b => (
-                    <div key={b} className="p-2.5 rounded-xl bg-[#1A255C] border border-[#283677] text-center hover:border-[#FF751F] cursor-pointer">
-                      <span className="text-[11px] font-semibold text-[#CBD5E1]">{b}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Error alert if payment failed or could not launch */}
-              {paymentErrorMessage && (
-                <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-xs text-red-200">
-                  {paymentErrorMessage}
-                </div>
-              )}
-
-              {/* Status processing message when authorizing */}
-              {paymentProcessing && (
-                <div className="p-3.5 rounded-xl bg-[#4AB4A4]/10 border border-[#4AB4A4]/30 flex items-center gap-3 animate-pulse text-xs text-[#4AB4A4]">
-                  <Loader2 className="w-5 h-5 animate-spin text-[#4AB4A4] shrink-0" />
-                  <div>
-                    <span className="font-bold block text-white text-xs">
-                      {paymentStep === 'authorizing' ? 'Verifying payment with Razorpay gateway...' : 'Payment Confirmed! Finalizing meetup registration...'}
+                    <span className="font-heading font-bold text-[#1B1D2A] block">{razorpayGatewayModal.event.title}</span>
+                    <span className="text-[11px] text-[#4A4C5C]">
+                      {razorpayGatewayModal.totalParticipants} Participant{razorpayGatewayModal.totalParticipants > 1 ? 's' : ''} • {razorpayGatewayModal.event.time}
                     </span>
-                    <span className="text-[10px] text-[#94A3B8]">Secured 256-bit bank handshake in progress</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] text-[#6B6E80] block">Order Ref:</span>
+                    <span className="font-mono text-[10px] text-[#E85D1A] font-bold">{razorpayGatewayModal.orderId}</span>
                   </div>
                 </div>
-              )}
-            </div>
 
-            {/* Footer action buttons */}
-            <div className="p-4 bg-[#10173E] border-t border-[#283677] flex gap-2.5">
-              <button
-                type="button"
-                onClick={handleCancelPayment}
-                disabled={paymentProcessing}
-                className="flex-1 py-2.5 rounded-xl border border-[#283677] text-[#94A3B8] font-semibold text-xs hover:bg-[#1A255C] hover:text-white transition-colors disabled:opacity-40"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPaymentProcessing(true);
-                  setPaymentErrorMessage(null);
-                  openNativeRazorpayCheckout({
-                    orderId: razorpayGatewayModal.orderId,
-                    amount: razorpayGatewayModal.totalAmount,
-                    eventTitle: razorpayGatewayModal.event.title,
-                    paxCount: razorpayGatewayModal.totalParticipants,
-                    participantName: currentParticipant.name,
-                    participantEmail: currentParticipant.email,
-                    participantPhone: currentParticipant.phone,
-                    onSuccess: async (res) => {
-                      if (!res.razorpay_payment_id) {
-                        setPaymentProcessing(false);
-                        setPaymentErrorMessage('Payment response was incomplete. Registration cancelled.');
-                        return;
-                      }
-                      await verifyRazorpayPayment({
-                        razorpayPaymentId: res.razorpay_payment_id,
-                        razorpayOrderId: res.razorpay_order_id || razorpayGatewayModal.orderId,
-                        razorpaySignature: res.razorpay_signature,
-                        eventId: razorpayGatewayModal.event.id,
+                {/* Payment Method Selector & Interactive Gateway */}
+                <div className="p-5 space-y-4 overflow-y-auto flex-1 text-xs">
+                  <div className="flex rounded-full bg-[#F7F1E3] p-1 border border-[#1B1D2A]/10">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMethod('upi')}
+                      className={`flex-1 py-2 rounded-full font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        selectedMethod === 'upi' ? 'bg-[#182A5C] text-[#FDFCF4] shadow-sm' : 'text-[#4A4C5C] hover:text-[#1B1D2A]'
+                      }`}
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                      <span>UPI / QR</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMethod('card')}
+                      className={`flex-1 py-2 rounded-full font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        selectedMethod === 'card' ? 'bg-[#182A5C] text-[#FDFCF4] shadow-sm' : 'text-[#4A4C5C] hover:text-[#1B1D2A]'
+                      }`}
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>Cards</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMethod('netbanking')}
+                      className={`flex-1 py-2 rounded-full font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        selectedMethod === 'netbanking' ? 'bg-[#182A5C] text-[#FDFCF4] shadow-sm' : 'text-[#4A4C5C] hover:text-[#1B1D2A]'
+                      }`}
+                    >
+                      <Building className="w-3.5 h-3.5" />
+                      <span>NetBanking</span>
+                    </button>
+                  </div>
+
+                  {/* UPI Tab */}
+                  {selectedMethod === 'upi' && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-4 gap-2 text-center text-[11px] font-bold">
+                        {['Google Pay', 'PhonePe', 'Paytm', 'BHIM UPI'].map(app => (
+                          <div
+                            key={app}
+                            onClick={() => setUpiIdInput(`${currentParticipant.phone || '9876543210'}@${app.toLowerCase().replace(/\s+/g, '')}`)}
+                            className="p-2.5 rounded-2xl bg-white border border-[#1B1D2A]/10 hover:border-[#E85D1A] cursor-pointer transition-colors hover:bg-[#F7F1E3] flex flex-col items-center"
+                          >
+                            <div className="w-7 h-7 rounded-lg bg-[#FDE4CF] text-[#E85D1A] flex items-center justify-center mb-1">
+                              <Smartphone className="w-3.5 h-3.5" />
+                            </div>
+                            <span className="text-[10px] text-[#1B1D2A]">{app}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-[#4A4C5C]">UPI ID / VPA</label>
+                        <input
+                          type="text"
+                          value={upiIdInput}
+                          onChange={e => setUpiIdInput(e.target.value)}
+                          placeholder="e.g. shuffler@okhdfcbank"
+                          className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-xs text-[#1B1D2A] focus:border-[#182A5C] focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="p-3.5 rounded-[18px] bg-[#F7F1E3] border border-[#1B1D2A]/10 flex items-center gap-3">
+                        <div className="w-12 h-12 bg-white rounded-xl p-1 shrink-0 flex items-center justify-center border border-[#1B1D2A]/10">
+                          <QrCode className="w-9 h-9 text-[#182A5C]" />
+                        </div>
+                        <div>
+                          <span className="font-heading font-bold text-[#1B1D2A] text-xs block">Instant Razorpay UPI QR</span>
+                          <span className="text-[10px] text-[#4A4C5C]">Accepts Google Pay, PhonePe, Paytm, CRED or any BHIM app</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Cards Tab */}
+                  {selectedMethod === 'card' && (
+                    <div className="space-y-2.5">
+                      <div>
+                        <label className="text-[11px] font-semibold text-[#4A4C5C]">Card Number</label>
+                        <input
+                          type="text"
+                          readOnly
+                          value="•••• •••• •••• 4242"
+                          className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-xs text-[#1B1D2A]"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[11px] font-semibold text-[#4A4C5C]">Expiry</label>
+                          <input
+                            type="text"
+                            readOnly
+                            value="12 / 28"
+                            className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-xs text-[#1B1D2A]"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-semibold text-[#4A4C5C]">CVV</label>
+                          <input
+                            type="text"
+                            readOnly
+                            value="•••"
+                            className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-xs text-[#1B1D2A]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* NetBanking Tab */}
+                  {selectedMethod === 'netbanking' && (
+                    <div className="grid grid-cols-3 gap-2">
+                      {['HDFC Bank', 'ICICI Bank', 'State Bank of India', 'Axis Bank', 'Kotak Bank', 'Punjab National'].map(b => (
+                        <div key={b} className="p-2.5 rounded-xl bg-white border border-[#1B1D2A]/10 text-center hover:border-[#E85D1A] hover:bg-[#F7F1E3] cursor-pointer transition-colors">
+                          <span className="text-[11px] font-semibold text-[#1B1D2A]">{b}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Error alert if payment failed or could not launch */}
+                  {paymentErrorMessage && (
+                    <div className="p-3 rounded-2xl bg-[#FDE8E8] border border-[#D61E26]/30 text-xs text-[#9B1C1C] font-medium">
+                      {paymentErrorMessage}
+                    </div>
+                  )}
+
+                  {/* Status processing message when authorizing */}
+                  {paymentProcessing && (
+                    <div className="p-3.5 rounded-2xl bg-[#E6F4EE] border border-[#226F53]/30 flex items-center gap-3 text-xs text-[#1B5E44]">
+                      <Loader2 className="w-5 h-5 animate-spin text-[#226F53] shrink-0" />
+                      <div>
+                        <span className="font-bold block text-[#1B1D2A] text-xs">
+                          {paymentStep === 'authorizing' ? 'Verifying payment with Razorpay gateway...' : 'Payment Confirmed. Finalizing meetup registration...'}
+                        </span>
+                        <span className="text-[10px] text-[#2B5947]">Secured 256-bit bank handshake in progress</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Footer action buttons */}
+                <div className="p-4 sm:px-5 bg-[#F7F1E3] border-t border-[#1B1D2A]/10 flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleCancelPayment}
+                    disabled={paymentProcessing}
+                    className="btn-tactile-cream flex-1 py-2.5 font-bold text-xs disabled:opacity-40 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentProcessing(true);
+                      setPaymentErrorMessage(null);
+                      openNativeRazorpayCheckout({
+                        orderId: razorpayGatewayModal.orderId,
                         amount: razorpayGatewayModal.totalAmount,
-                        participantId: currentParticipant.id
+                        eventTitle: razorpayGatewayModal.event.title,
+                        paxCount: razorpayGatewayModal.totalParticipants,
+                        participantName: currentParticipant.name,
+                        participantEmail: currentParticipant.email,
+                        participantPhone: currentParticipant.phone,
+                        onSuccess: async (res) => {
+                          if (!res.razorpay_payment_id) {
+                            setPaymentProcessing(false);
+                            setPaymentErrorMessage('Payment response was incomplete. Registration cancelled.');
+                            return;
+                          }
+                          const verification = await verifyRazorpayPayment({
+                            razorpayPaymentId: res.razorpay_payment_id,
+                            razorpayOrderId: res.razorpay_order_id || razorpayGatewayModal.orderId,
+                            razorpaySignature: res.razorpay_signature,
+                            eventId: razorpayGatewayModal.event.id,
+                            amount: razorpayGatewayModal.totalAmount,
+                            participantId: currentParticipant.id
+                          });
+                          if (!verification.success) {
+                            setPaymentProcessing(false);
+                            setPaymentErrorMessage(verification.message || 'Payment signature verification failed. Please contact support.');
+                            return;
+                          }
+                          handleCompleteRazorpayPayment(res.razorpay_payment_id);
+                        },
+                        onDismiss: () => {
+                          setPaymentProcessing(false);
+                        }
+                      }).then(launched => {
+                        if (!launched) {
+                          setPaymentProcessing(false);
+                          setPaymentErrorMessage('Unable to launch Razorpay popup. Please ensure popups are allowed or try again.');
+                        }
                       });
-                      handleCompleteRazorpayPayment(res.razorpay_payment_id);
-                    },
-                    onDismiss: () => {
-                      setPaymentProcessing(false);
-                    }
-                  }).then(launched => {
-                    if (!launched) {
-                      setPaymentProcessing(false);
-                      setPaymentErrorMessage('Unable to launch Razorpay popup. Please ensure popups are allowed or try again.');
-                    }
-                  });
-                }}
-                disabled={paymentProcessing}
-                className="flex-[2] py-2.5 px-4 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-heading font-bold text-xs shadow-sm shadow-[#FF751F]/25 flex items-center justify-center gap-1.5 transition-all disabled:opacity-60 cursor-pointer"
-              >
-                {paymentProcessing ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Verifying with Razorpay...</span>
-                  </>
-                ) : (
-                  <>
-                    <Lock className="w-3.5 h-3.5" />
-                    <span>Pay ₹{razorpayGatewayModal.totalAmount} via Razorpay</span>
-                  </>
-                )}
-              </button>
-            </div>
+                    }}
+                    disabled={paymentProcessing}
+                    className="btn-tactile-orange flex-[2] py-2.5 px-4 font-heading font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                  >
+                    {paymentProcessing ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Verifying with Razorpay...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>Pay ₹{razorpayGatewayModal.totalAmount} via Razorpay</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -1327,100 +1432,144 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
         const isRegistered = !!eventRegistration;
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-[#151E4D] border border-[#283677] rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-              <div className="flex items-center justify-between pb-2 border-b border-[#202B61]">
-                <span className="text-xs font-bold text-[#FF751F] uppercase tracking-wider">
+          <div
+            onClick={() => setSelectedEvent(null)}
+            className="fixed inset-0 z-50 bg-[#0C1740]/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-enter cursor-pointer"
+          >
+            <div
+              onClick={e => e.stopPropagation()}
+              className="bg-[#FDFCF4] border border-[#1B1D2A]/14 rounded-[26px] max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto modal-panel-enter cursor-default"
+            >
+              <div className="flex items-center justify-between pb-2.5 border-b border-[#1B1D2A]/10">
+                <span className="text-xs font-bold text-[#E85D1A] tabular-nums">
                   Event #{selectedEvent.number}
                 </span>
-                <button
-                  onClick={() => setSelectedEvent(null)}
-                  className="text-[#64748B] hover:text-white p-1 rounded-lg"
-                >
-                  ✕
-                </button>
-              </div>
-
-              <h3 className="text-xl font-heading font-bold text-white">{selectedEvent.title}</h3>
-
-              <p className="text-xs text-[#94A3B8] leading-relaxed">{selectedEvent.description}</p>
-
-              <div className="space-y-2 text-xs text-[#CBD5E1] p-3.5 rounded-xl bg-[#1A255C] border border-[#283677]">
-                <div>📍 <strong className="text-white">Venue:</strong> {selectedEvent.venue} ({selectedEvent.address})</div>
-                <div>📅 <strong className="text-white">Schedule:</strong> {selectedEvent.time}</div>
-                <div>🏷️ <strong className="text-white">Category:</strong> {selectedEvent.category}</div>
-                <div>💡 <strong className="text-white">Host Notes:</strong> {selectedEvent.notes}</div>
-              </div>
-
-              {isRegistered && eventRegistration && (
-                <div className="p-3 rounded-xl bg-[#4AB4A4]/10 border border-[#4AB4A4]/20 flex items-center justify-between gap-2 text-xs text-[#4AB4A4]">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#4AB4A4] shrink-0" />
-                    <span>Pass confirmed ({eventRegistration.paxCount} pax • Reg #{eventRegistration.id})</span>
-                  </div>
+                <div className="flex items-center gap-1.5">
                   <button
-                    onClick={() => {
-                      setSelectedEvent(null);
-                      setActiveTicketReg(eventRegistration);
-                      setShowTicketModal(true);
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-[#4AB4A4]/20 hover:bg-[#4AB4A4]/30 text-[#4AB4A4] font-bold text-[11px] shrink-0"
+                    type="button"
+                    onClick={() => setIsDetailsModalCollapsed(prev => !prev)}
+                    title={isDetailsModalCollapsed ? 'Expand modal' : 'Collapse modal'}
+                    className="text-[#4A4C5C] hover:text-[#1B1D2A] p-2 rounded-full bg-[#F7F1E3] hover:bg-[#EFE6D2] transition-colors cursor-pointer"
                   >
-                    View Pass
+                    <ChevronDown className={`w-4 h-4 transition-transform duration-150 ${isDetailsModalCollapsed ? '' : 'rotate-180'}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEvent(null)}
+                    className="text-[#4A4C5C] hover:text-[#1B1D2A] p-2 rounded-full bg-[#F7F1E3] hover:bg-[#EFE6D2] transition-colors cursor-pointer"
+                    aria-label="Close event details"
+                  >
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row gap-3 pt-2">
-                <button
-                  onClick={() => setSelectedEvent(null)}
-                  className="py-2.5 px-4 rounded-xl border border-[#283677] text-[#94A3B8] font-semibold hover:bg-[#1A255C] hover:text-white transition-colors"
-                >
-                  Close
-                </button>
-                {!isAuthenticated ? (
-                  <button
-                    onClick={() => {
-                      const ev = selectedEvent;
-                      setSelectedEvent(null);
-                      openAuthModal('register', ev.id);
-                    }}
-                    className="flex-1 py-2.5 px-4 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-heading font-bold text-xs sm:text-sm shadow-sm shadow-[#FF751F]/25 transition-all flex items-center justify-center gap-2"
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    <span>Join our community</span>
-                  </button>
-                ) : isRegistered ? (
-                  <button
-                    onClick={() => {
-                      if (eventRegistration) {
-                        setSelectedEvent(null);
-                        setActiveTicketReg(eventRegistration);
-                        setShowTicketModal(true);
-                      }
-                    }}
-                    className={`flex-1 py-2.5 px-4 rounded-xl font-heading font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all duration-700 cubic-bezier(0.34, 1.56, 0.64, 1) transform select-none ${
-                      recentlyRegisteredEventId === selectedEvent.id
-                        ? 'bg-[#4AB4A4] text-[#10173E] animate-rsvp-success scale-105 shadow-xl shadow-[#4AB4A4]/40 ring-4 ring-[#4AB4A4]/60'
-                        : 'bg-[#4AB4A4]/15 hover:bg-[#4AB4A4]/25 text-[#4AB4A4] border border-[#4AB4A4]/30 hover:scale-[1.02]'
-                    }`}
-                  >
-                    <CheckCircle2 className={`w-4 h-4 ${recentlyRegisteredEventId === selectedEvent.id ? 'text-[#10173E]' : 'text-[#4AB4A4]'}`} />
-                    <span>{recentlyRegisteredEventId === selectedEvent.id ? '🎉 RSVP Confirmed!' : '✓ Registered • View Pass'}</span>
-                  </button>
-                ) : selectedEvent.status === 'upcoming' ? (
-                  <button
-                    onClick={() => {
-                      const ev = selectedEvent;
-                      openRegistration(ev);
-                    }}
-                    className="flex-1 py-2.5 px-4 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-heading font-bold text-xs sm:text-sm shadow-sm shadow-[#FF751F]/25 transition-all hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2"
-                  >
-                    <Ticket className="w-4 h-4 opacity-90" />
-                    <span>RSVP Now</span>
-                  </button>
-                ) : null}
               </div>
+
+              <h3 className="text-xl font-heading font-extrabold text-[#1B1D2A]">{selectedEvent.title}</h3>
+
+              {!isDetailsModalCollapsed && (
+                <>
+                  <p className="text-xs text-[#4A4C5C] leading-relaxed">{selectedEvent.description}</p>
+
+                  <div className="space-y-2.5 text-xs text-[#4A4C5C] p-4 rounded-[18px] bg-[#F7F1E3] border border-[#1B1D2A]/10">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-start gap-2">
+                        <MapPin className="w-3.5 h-3.5 text-[#226F53] shrink-0 mt-0.5" />
+                        <span><strong className="text-[#1B1D2A]">Venue:</strong> {selectedEvent.venue} ({selectedEvent.address || selectedEvent.area})</span>
+                      </div>
+                      <a
+                        href={getEventGoogleMapsUrl(selectedEvent)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[#226F53] hover:text-[#182A5C] font-bold link-wavy"
+                      >
+                        <span>Open Map</span>
+                      </a>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <Calendar className="w-3.5 h-3.5 text-[#E85D1A] shrink-0 mt-0.5" />
+                      <span><strong className="text-[#1B1D2A]">Schedule:</strong> {selectedEvent.time}</span>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <Tag className="w-3.5 h-3.5 text-[#182A5C] shrink-0 mt-0.5" />
+                      <span><strong className="text-[#1B1D2A]">Category:</strong> {selectedEvent.category}</span>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <Info className="w-3.5 h-3.5 text-[#945D06] shrink-0 mt-0.5" />
+                      <span><strong className="text-[#1B1D2A]">Host Notes:</strong> {selectedEvent.notes}</span>
+                    </div>
+                  </div>
+
+                  {isRegistered && eventRegistration && (
+                    <div className="p-3.5 rounded-2xl bg-[#E6F4EE] border border-[#226F53]/25 flex items-center justify-between gap-2 text-xs text-[#1B5E44]">
+                      <div className="flex items-center gap-2 font-semibold">
+                        <CheckCircle2 className="w-4 h-4 text-[#226F53] shrink-0" />
+                        <span>Pass confirmed ({eventRegistration.paxCount} pax · Reg #{eventRegistration.id})</span>
+                      </div>
+                      <button
+                        onClick={() => {
+                          setSelectedEvent(null);
+                          setActiveTicketReg(eventRegistration);
+                          setShowTicketModal(true);
+                        }}
+                        className="px-3 py-1 rounded-full bg-white hover:bg-[#F7F1E3] text-[#1B5E44] border border-[#226F53]/25 font-bold text-[11px] shrink-0 cursor-pointer"
+                      >
+                        View Pass
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                    <button
+                      onClick={() => setSelectedEvent(null)}
+                      className="btn-tactile-cream py-2.5 px-5 font-bold text-xs cursor-pointer"
+                    >
+                      Close
+                    </button>
+                    {!isAuthenticated ? (
+                      <button
+                        onClick={() => {
+                          const ev = selectedEvent;
+                          setSelectedEvent(null);
+                          openAuthModal('register', ev.id);
+                        }}
+                        className="btn-tactile-orange flex-1 py-2.5 px-5 font-heading font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <UserPlus className="w-4 h-4" />
+                        <span>Join Community</span>
+                      </button>
+                    ) : isRegistered ? (
+                      <button
+                        onClick={() => {
+                          if (eventRegistration) {
+                            setSelectedEvent(null);
+                            setActiveTicketReg(eventRegistration);
+                            setShowTicketModal(true);
+                          }
+                        }}
+                        className={`flex-1 py-2.5 px-5 font-heading font-bold text-xs sm:text-sm flex items-center justify-center gap-2 select-none cursor-pointer ${
+                          recentlyRegisteredEventId === selectedEvent.id
+                            ? 'btn-tactile-green animate-rsvp-success'
+                            : 'rounded-full bg-[#E6F4EE] hover:bg-[#D5ECE1] text-[#1B5E44] border border-[#226F53]/30 transition-colors'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>{recentlyRegisteredEventId === selectedEvent.id ? 'RSVP Confirmed' : 'Registered · View Pass'}</span>
+                      </button>
+                    ) : selectedEvent.status === 'upcoming' ? (
+                      <button
+                        onClick={() => {
+                          const ev = selectedEvent;
+                          openRegistration(ev);
+                        }}
+                        className="btn-tactile-orange flex-1 py-2.5 px-5 font-heading font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Ticket className="w-4 h-4 opacity-90" />
+                        <span>RSVP Now</span>
+                      </button>
+                    ) : null}
+                  </div>
+                </>
+              )}
             </div>
           </div>
         );
@@ -1433,198 +1582,229 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
         const qrUrl = activeTicketReg.qrCodeUrl || `https://api.qrserver.com/v1/create-qr-code/?size=250x250&margin=10&data=${encodeURIComponent(qrToken)}`;
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-            <div className="bg-[#151E4D] border border-[#283677] rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto relative animate-in fade-in zoom-in-95 duration-200">
-              <button
-                onClick={() => setShowTicketModal(false)}
-                className="absolute top-4 right-4 text-[#64748B] hover:text-white p-1 rounded-lg hover:bg-[#1A255C]"
-              >
-                ✕
-              </button>
+          <div
+            onClick={() => setShowTicketModal(false)}
+            className="fixed inset-0 z-50 bg-[#0C1740]/65 backdrop-blur-md flex items-center justify-center p-4 modal-backdrop-enter cursor-pointer"
+          >
+            <div
+              onClick={e => e.stopPropagation()}
+              className="bg-[#FDFCF4] border border-[#1B1D2A]/14 rounded-[26px] max-w-lg w-full p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto relative modal-panel-enter cursor-default"
+            >
+              <div className="absolute top-4 right-4 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsTicketModalCollapsed(prev => !prev)}
+                  title={isTicketModalCollapsed ? 'Expand modal' : 'Collapse modal'}
+                  className="text-[#4A4C5C] hover:text-[#1B1D2A] p-2 rounded-full bg-[#F7F1E3] hover:bg-[#EFE6D2] transition-colors cursor-pointer"
+                >
+                  <ChevronDown className={`w-4 h-4 transition-transform duration-150 ${isTicketModalCollapsed ? '' : 'rotate-180'}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowTicketModal(false)}
+                  className="text-[#4A4C5C] hover:text-[#1B1D2A] p-2 rounded-full bg-[#F7F1E3] hover:bg-[#EFE6D2] transition-colors cursor-pointer"
+                  aria-label="Close ticket pass"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-              {/* Gratitude Header */}
-              <div className="text-center space-y-2 pt-2">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFD230] text-[#10173E] font-black text-[11px] uppercase tracking-wider shadow-sm">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  VIP Board Gamer Pass Confirmed
-                </div>
-                <h3 className="text-2xl font-heading font-black text-white tracking-tight">
-                  Holy Meeples, {activeTicketReg.participantName}! You're In! 🎉
+              {/* Confirmation Header */}
+              <div className="text-center space-y-1 pt-2">
+                <span className="text-xs font-bold text-[#226F53] block">
+                  Booking Confirmed
+                </span>
+                <h3 className="text-2xl font-heading font-extrabold text-[#1B1D2A] tracking-tight">
+                  You&apos;re In, {activeTicketReg.participantName}
                 </h3>
               </div>
 
-              {/* Warm Message Box */}
-              <div className="p-4 rounded-2xl bg-[#1A255C] border border-[#283677] text-xs leading-relaxed space-y-2">
-                <p className="font-heading font-bold text-[#FF751F] flex items-center gap-1.5 text-sm">
-                  <span>💃🕺 Prepare your victory dance!</span>
-                </p>
-                <p className="text-[#CBD5E1]">
-                  We are downright stoked that you're joining the <strong className="text-white">Social Shuffle Pune</strong> tribe.
-                  Whether you're looking to trade sheep for ore in Catan, bluff your closest friends into oblivion during Avalon, or roll non-stop natural 20s, a table is officially reserved for you!
-                </p>
-                <p className="text-[11px] text-[#FFD230] font-medium italic">
-                  ⚠️ Mild Warning: Side effects may include uncontrolled giggles, sudden cravings for 20 new board games, and making life-long friends in Pune!
-                </p>
-              </div>
-
-              {/* High-def Scannable QR Code Pass */}
-              <div className="p-5 rounded-2xl bg-[#10173E] border-2 border-dashed border-[#283677] text-center space-y-3">
-                <div className="flex items-center justify-center gap-2 text-xs font-bold text-[#FF751F]">
-                  <QrCode className="w-4 h-4" />
-                  <span>Scan at Venue for Instant Check-In</span>
-                </div>
-
-                <div className="flex justify-center">
-                  <div className="p-3 bg-white rounded-2xl shadow-xl inline-block">
-                    <img
-                      src={qrUrl}
-                      alt="Attendee Ticket QR"
-                      className="w-44 h-44 rounded-lg"
-                      loading="eager"
-                    />
+              {!isTicketModalCollapsed && (
+                <>
+                  {/* Host Welcome Note */}
+                  <div className="p-4 rounded-[18px] bg-[#F7F1E3] border border-[#1B1D2A]/10 text-xs leading-relaxed space-y-1">
+                    <p className="font-heading font-bold text-[#E85D1A] text-sm">
+                      Table Reserved
+                    </p>
+                    <p className="text-[#4A4C5C]">
+                      Show the QR pass below when you arrive at <strong className="text-[#1B1D2A]">Social Shuffle Pune</strong>, and Parimal or Diksha will seat you at a table.
+                    </p>
                   </div>
-                </div>
 
-                <div className="space-y-1">
-                  <div className="font-mono text-sm font-black text-[#FFD230] tracking-wider">
-                    {qrToken}
-                  </div>
-                  <p className="text-[11px] text-[#94A3B8]">
-                    Flash this pass on your phone or let Aman / Parimal scan it at the entrance.
-                  </p>
-                </div>
-              </div>
+                  {/* High-def Scannable QR Code Pass */}
+                  <div className="p-5 rounded-[22px] bg-[#182A5C] text-[#FDFCF4] border border-[#0C1740] text-center space-y-3">
+                    <div className="flex items-center justify-center gap-2 text-xs font-bold text-[#F8D987]">
+                      <QrCode className="w-4 h-4" />
+                      <span>Scan at Venue for Check-In</span>
+                    </div>
 
-              {/* Event Details Grid */}
-              <div className="space-y-2 p-3.5 rounded-xl bg-[#1A255C] border border-[#283677] text-xs">
-                <div className="flex justify-between">
-                  <span className="text-[#94A3B8]">Meetup:</span>
-                  <span className="text-white font-bold text-right">{ticketEvent?.title || 'Social Shuffle'}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#94A3B8]">When:</span>
-                  <span className="text-white font-medium">{ticketEvent?.time}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#94A3B8]">Venue:</span>
-                  <span className="text-white font-medium text-right">{ticketEvent?.venue} ({ticketEvent?.area})</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#94A3B8]">Seats Reserved:</span>
-                  <span className="text-[#4AB4A4] font-bold">{activeTicketReg.paxCount} Shuffler(s)</span>
-                </div>
-                {activeTicketReg.guests && activeTicketReg.guests.length > 0 && (
-                  <div className="flex justify-between items-start pt-1 border-t border-[#283677]">
-                    <span className="text-[#94A3B8]">Additional Participants:</span>
-                    <span className="text-white font-semibold text-right max-w-[65%]">
-                      {activeTicketReg.guests.map(g => g.name || 'Friend').join(', ')}
-                    </span>
+                    <div className="flex justify-center">
+                      <div className="p-3 bg-white rounded-2xl shadow-md inline-block">
+                        <img
+                          src={qrUrl}
+                          alt="Attendee Ticket QR"
+                          className="w-44 h-44 rounded-lg"
+                          loading="eager"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="font-mono text-sm font-black text-[#F8D987] tracking-wider">
+                        {qrToken}
+                      </div>
+                      <p className="text-[11px] text-[#C7D2FE]">
+                        Flash this pass on your phone or let Parimal / Diksha scan it at the entrance.
+                      </p>
+                    </div>
                   </div>
-                )}
-                <div className="flex justify-between items-center pt-1 border-t border-[#283677]">
-                  <span className="text-[#94A3B8]">Payment:</span>
-                  <div className="text-right">
-                    <span className="text-[#4AB4A4] font-bold block">
-                      ₹{activeTicketReg.amountPaid || (activeTicketReg.paxCount * (ticketEvent?.ticketPrice || 0))} (Paid via Razorpay)
-                    </span>
-                    {activeTicketReg.razorpayPaymentId && (
-                      <span className="text-[10px] font-mono text-[#94A3B8] block">
-                        Txn: {activeTicketReg.razorpayPaymentId}
-                      </span>
+
+                  {/* Event Details Grid */}
+                  <div className="space-y-2 p-4 rounded-[18px] bg-white border border-[#1B1D2A]/10 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-[#6B6E80]">Meetup:</span>
+                      <span className="text-[#1B1D2A] font-bold text-right">{ticketEvent?.title || 'Social Shuffle'}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#6B6E80]">When:</span>
+                      <span className="text-[#1B1D2A] font-semibold">{ticketEvent?.time}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#6B6E80]">Venue:</span>
+                      <span className="text-[#1B1D2A] font-semibold text-right">{ticketEvent?.venue} ({ticketEvent?.area})</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#6B6E80]">Seats Reserved:</span>
+                      <span className="text-[#226F53] font-bold">{activeTicketReg.paxCount} Shuffler(s)</span>
+                    </div>
+                    {activeTicketReg.guests && activeTicketReg.guests.length > 0 && (
+                      <div className="flex justify-between items-start pt-1.5 border-t border-[#1B1D2A]/10">
+                        <span className="text-[#6B6E80]">Additional Participants:</span>
+                        <span className="text-[#1B1D2A] font-semibold text-right max-w-[65%]">
+                          {activeTicketReg.guests.map(g => g.name || 'Friend').join(', ')}
+                        </span>
+                      </div>
                     )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Email Sent Confirmation Banner */}
-              <div className="p-3 rounded-xl bg-[#4AB4A4]/10 border border-[#4AB4A4]/20 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <Mail className="w-4 h-4 text-[#4AB4A4] shrink-0" />
-                  <div>
-                    <span className="text-[#4AB4A4] font-bold block">Quirky Email Dispatched!</span>
-                    <span className="text-[10px] text-[#94A3B8]">Sent to {activeTicketReg.participantEmail}</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    onClick={async () => {
-                      await sendRegistrationConfirmationEmail(activeTicketReg.id);
-                      setResentToast(true);
-                      setTimeout(() => setResentToast(false), 3500);
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-[#4AB4A4]/20 hover:bg-[#4AB4A4]/30 text-[#4AB4A4] text-[11px] font-bold flex items-center gap-1 transition-colors"
-                    title="Resend email confirmation pass"
-                  >
-                    <Send className="w-3 h-3" />
-                    <span>{resentToast ? 'Sent!' : 'Resend Email'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Google Calendar Reminder Integration */}
-              {ticketEvent && (
-                <div className="p-4 rounded-2xl bg-[#1A255C] border border-[#283677] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs shadow-sm">
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2.5 rounded-xl bg-[#FF751F]/15 text-[#FF751F] shrink-0">
-                      <Calendar className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <span className="font-heading font-bold text-white text-xs block">Add to Google Calendar</span>
-                      <span className="text-[11px] text-[#94A3B8]">Set automatic event reminders & add to your schedule</span>
+                    <div className="flex justify-between items-center pt-1.5 border-t border-[#1B1D2A]/10">
+                      <span className="text-[#6B6E80]">Payment:</span>
+                      <div className="text-right">
+                        <span className="text-[#226F53] font-bold block">
+                          ₹{activeTicketReg.amountPaid || (activeTicketReg.paxCount * (ticketEvent?.ticketPrice || 0))} (Paid via Razorpay)
+                        </span>
+                        {activeTicketReg.razorpayPaymentId && (
+                          <span className="text-[10px] font-mono text-[#6B6E80] block">
+                            Txn: {activeTicketReg.razorpayPaymentId}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  {/* Email Sent Confirmation Banner */}
+                  <div className="p-3.5 rounded-2xl bg-[#E6F4EE] border border-[#226F53]/25 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <Mail className="w-4 h-4 text-[#226F53] shrink-0" />
+                      <div>
+                        <span className="text-[#1B5E44] font-bold block">Confirmation Email Sent</span>
+                        <span className="text-[10px] text-[#2B5947]">Sent to {activeTicketReg.participantEmail}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        disabled={resendingEmail}
+                        onClick={async () => {
+                          setResendingEmail(true);
+                          setResendError(false);
+                          const ok = await sendRegistrationConfirmationEmail(activeTicketReg.id);
+                          setResendingEmail(false);
+                          if (ok) {
+                            setResentToast(true);
+                            setTimeout(() => setResentToast(false), 3500);
+                          } else {
+                            setResendError(true);
+                            setTimeout(() => setResendError(false), 4000);
+                          }
+                        }}
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1 transition-colors disabled:opacity-60 cursor-pointer ${
+                          resendError
+                            ? 'bg-[#FDE8E8] hover:bg-[#FAD1D1] text-[#9B1C1C]'
+                            : 'bg-white hover:bg-[#F7F1E3] text-[#1B5E44] border border-[#226F53]/25'
+                        }`}
+                        title="Resend email confirmation pass"
+                      >
+                        {resendingEmail ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Send className="w-3 h-3" />
+                        )}
+                        <span>
+                          {resendingEmail ? 'Sending...' : resentToast ? 'Sent!' : resendError ? 'Failed — Retry' : 'Resend Email'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Google Calendar Reminder Integration */}
+                  {ticketEvent && (
+                    <div className="p-4 rounded-[18px] bg-[#F7F1E3] border border-[#1B1D2A]/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+                      <div>
+                        <span className="font-heading font-bold text-[#1B1D2A] text-xs block">Add to Calendar</span>
+                        <span className="text-[11px] text-[#4A4C5C]">Save the date and venue directions</span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                        <button
+                          id="btn-add-google-calendar"
+                          onClick={() => openGoogleCalendar(ticketEvent, activeTicketReg)}
+                          className="btn-tactile-orange flex-1 sm:flex-none px-3.5 py-2 font-heading font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Calendar className="w-3.5 h-3.5" />
+                          <span>Google Calendar</span>
+                        </button>
+                        <button
+                          id="btn-open-google-maps"
+                          onClick={() => openEventGoogleMaps(ticketEvent)}
+                          className="btn-tactile-cream px-3 py-2 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          title="Open venue in Google Maps"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-[#226F53]" />
+                          <span>Maps</span>
+                        </button>
+                        <button
+                          id="btn-download-ics"
+                          onClick={() => downloadIcsFile(ticketEvent, activeTicketReg)}
+                          className="btn-tactile-cream px-3 py-2 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                          title="Download .ics file for Apple Calendar or Outlook"
+                        >
+                          <span>.ICS</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Modal Actions */}
+                  <div className="flex gap-2.5 pt-1">
                     <button
-                      id="btn-add-google-calendar"
-                      onClick={() => openGoogleCalendar(ticketEvent, activeTicketReg)}
-                      className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-heading font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm shadow-[#FF751F]/25 transition-all active:scale-95 cursor-pointer"
+                      id="btn-save-qr-pass-pdf"
+                      onClick={async () => {
+                        await downloadRegistrationPdf(activeTicketReg, ticketEvent);
+                      }}
+                      className="btn-tactile-cream flex-1 py-2.5 font-heading font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                      title="Download official PDF ticket pass with QR code and registration details"
                     >
-                      <Calendar className="w-3.5 h-3.5" />
-                      <span>Google Calendar</span>
+                      <QrCode className="w-3.5 h-3.5 text-[#182A5C]" />
+                      <span>Save QR Pass (PDF)</span>
                     </button>
+
                     <button
-                      id="btn-open-google-maps"
-                      onClick={() => openGoogleMaps(ticketEvent.venue, ticketEvent.address)}
-                      className="px-3 py-2 rounded-xl bg-[#1A255C] hover:bg-[#202B61] text-[#94A3B8] hover:text-white border border-[#283677] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                      title="Open venue in Google Maps"
+                      onClick={() => setShowTicketModal(false)}
+                      className="btn-tactile-orange flex-1 py-2.5 font-heading font-bold text-xs cursor-pointer"
                     >
-                      <MapPin className="w-3.5 h-3.5 text-[#4AB4A4]" />
-                      <span>Maps</span>
-                    </button>
-                    <button
-                      id="btn-download-ics"
-                      onClick={() => downloadIcsFile(ticketEvent, activeTicketReg)}
-                      className="px-2.5 py-2 rounded-xl bg-[#151E4D] hover:bg-[#202B61] text-[#94A3B8] hover:text-white border border-[#283677] text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
-                      title="Download .ics file for Apple Calendar or Outlook"
-                    >
-                      <span>.ICS</span>
+                      Done
                     </button>
                   </div>
-                </div>
+                </>
               )}
-
-              {/* Modal Actions */}
-              <div className="flex gap-2.5 pt-1">
-                <button
-                  id="btn-save-qr-pass-pdf"
-                  onClick={async () => {
-                    await downloadRegistrationPdf(activeTicketReg, ticketEvent);
-                  }}
-                  className="flex-1 py-2.5 rounded-xl border border-[#283677] hover:bg-[#1A255C] text-[#CBD5E1] hover:text-white font-heading font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  title="Download official PDF ticket pass with QR code and registration details"
-                >
-                  <QrCode className="w-3.5 h-3.5 text-[#FFD230]" />
-                  <span>Save QR Pass (PDF)</span>
-                </button>
-
-                <button
-                  onClick={() => setShowTicketModal(false)}
-                  className="flex-1 py-2.5 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-heading font-bold text-xs shadow-sm shadow-[#FF751F]/25 transition-all"
-                >
-                  Ready for Game Day! 🎲
-                </button>
-              </div>
             </div>
           </div>
         );

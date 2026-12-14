@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { ScrollText, Search, Filter, ShieldCheck, Clock, User } from 'lucide-react';
+import { Search, Clock } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { motion } from 'motion/react';
+import { EASE_SETTLE, SPRING_PLAYFUL, AnimatedNumber } from '../common/MotionPrimitives';
 
 export const AdminAuditLog: React.FC = () => {
   const { auditLogs } = useApp();
@@ -15,63 +17,76 @@ export const AdminAuditLog: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <div className="flex items-center gap-2">
-          <ScrollText className="w-5 h-5 text-purple-400" />
-          <h2 className="text-xl font-black text-white tracking-tight">Admin Audit Trail</h2>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#1B1D2A]/10">
+        <div>
+          <h2 className="text-2xl font-heading font-extrabold text-[#1B1D2A] tracking-tight">
+            Audit Log
+          </h2>
+          <p className="text-xs text-[#6B6E80] mt-1">
+            History of check-ins, profile updates, merges, and event changes
+          </p>
         </div>
-        <p className="text-xs text-slate-400 mt-0.5">
-          Immutable log of all check-in actions, CRM updates, customer merges, and event operations
-        </p>
+        <span className="text-xs font-mono font-semibold text-[#6B6E80] tabular-nums">
+          <AnimatedNumber value={filteredLogs.length} /> {filteredLogs.length === 1 ? 'entry' : 'entries'}
+        </span>
       </div>
 
       {/* Search */}
       <div className="relative">
-        <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+        <Search className="w-4 h-4 absolute left-3.5 top-3 text-[#8C8F9E]" />
         <input
           type="text"
-          placeholder="Search audit trail by action or keywords..."
+          placeholder="Search audit log by action or keyword..."
           value={searchQuery}
           onChange={e => setSearchQuery(e.target.value)}
-          className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500"
+          className="w-full bg-white border border-[#1B1D2A]/15 rounded-xl pl-10 pr-3.5 py-2.5 text-xs text-[#1B1D2A] placeholder:text-[#8C8F9E] focus:outline-none focus:border-[#182A5C]"
         />
       </div>
 
       {/* Log list */}
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         {filteredLogs.length === 0 ? (
-          <div className="p-8 rounded-2xl bg-[#161822] border border-slate-800 text-center text-xs text-slate-400">
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.24, ease: EASE_SETTLE }}
+            className="p-10 card-cushion text-center text-xs text-[#6B6E80]"
+          >
             No audit records found.
-          </div>
+          </motion.div>
         ) : (
-          filteredLogs.map(log => (
-            <div
+          filteredLogs.map((log, idx) => (
+            <motion.div
               key={log.id}
-              className="p-3.5 rounded-xl bg-[#161822] border border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              whileHover={{ x: 4 }}
+              transition={{
+                duration: 0.22,
+                delay: Math.min(idx * 0.025, 0.18),
+                ease: EASE_SETTLE,
+                x: SPRING_PLAYFUL
+              }}
+              className="px-5 py-3.5 card-cushion card-interactive flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
             >
-              <div className="flex items-start sm:items-center gap-3">
-                <span className="w-7 h-7 rounded-lg bg-purple-950/60 border border-purple-800/40 text-purple-300 font-bold text-[10px] flex items-center justify-center shrink-0">
-                  LOG
-                </span>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-white">{log.action}</span>
-                    <span className="text-[10px] px-2 py-0.2 rounded-md bg-slate-800 text-slate-400">
-                      by {log.adminName}
-                    </span>
-                  </div>
-                  <p className="text-slate-300 mt-0.5">{log.description || log.details}</p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-heading font-bold text-[#1B1D2A]">{log.action}</span>
+                  <span className="text-[#1B1D2A]/20" aria-hidden="true">·</span>
+                  <span className="text-[#6B6E80]">by {log.adminName}</span>
                 </div>
+                <p className="text-[#4A4C5C] mt-0.5">{log.description || log.details}</p>
               </div>
 
-              <div className="flex items-center gap-1 text-[11px] text-slate-500 shrink-0 self-end sm:self-center">
+              <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#8C8F9E] shrink-0 self-end sm:self-center tabular-nums">
                 <Clock className="w-3.5 h-3.5" />
                 <span>{log.timestamp}</span>
               </div>
-            </div>
+            </motion.div>
           ))
         )}
       </div>
     </div>
   );
 };
+

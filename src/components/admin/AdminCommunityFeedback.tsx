@@ -1,6 +1,15 @@
 import React, { useState } from 'react';
-import { MessageSquare, Star, Filter, Calendar } from 'lucide-react';
+import { Star, EyeOff } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { motion } from 'motion/react';
+import {
+  EASE_SETTLE,
+  SPRING_PLAYFUL,
+  AnimatedBar,
+  AnimatedNumber,
+  StaggerContainer,
+  StaggerItem
+} from '../common/MotionPrimitives';
 
 export const AdminCommunityFeedback: React.FC = () => {
   const { feedbackList, events } = useApp();
@@ -12,34 +21,43 @@ export const AdminCommunityFeedback: React.FC = () => {
 
   // Compute averages
   const totalCount = feedbackList.length || 1;
-  const avgOverall = (
-    feedbackList.reduce((acc, curr) => acc + curr.overallRating, 0) / totalCount
-  ).toFixed(1);
-  const avgVenue = (
-    feedbackList.reduce((acc, curr) => acc + curr.venueRating, 0) / totalCount
-  ).toFixed(1);
-  const avgGame = (
-    feedbackList.reduce((acc, curr) => acc + curr.gameRating, 0) / totalCount
-  ).toFixed(1);
-  const avgHost = (
-    feedbackList.reduce((acc, curr) => acc + curr.hostRating, 0) / totalCount
-  ).toFixed(1);
+  const avgOverallNum = feedbackList.length
+    ? feedbackList.reduce((acc, curr) => acc + curr.overallRating, 0) / totalCount
+    : 0;
+  const avgVenueNum = feedbackList.length
+    ? feedbackList.reduce((acc, curr) => acc + curr.venueRating, 0) / totalCount
+    : 0;
+  const avgGameNum = feedbackList.length
+    ? feedbackList.reduce((acc, curr) => acc + curr.gameRating, 0) / totalCount
+    : 0;
+  const avgHostNum = feedbackList.length
+    ? feedbackList.reduce((acc, curr) => acc + curr.hostRating, 0) / totalCount
+    : 0;
+
+  const ratingMetrics = [
+    { label: 'Overall Rating', value: avgOverallNum },
+    { label: 'Venue & Vibe', value: avgVenueNum },
+    { label: 'Game Selection', value: avgGameNum },
+    { label: 'Hosts & Rules', value: avgHostNum }
+  ];
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#1B1D2A]/10">
         <div>
-          <h2 className="text-xl font-heading font-bold text-[#F8FAFC] tracking-tight">Participant Feedback ({feedbackList.length})</h2>
-          <p className="text-xs text-[#94A3B8] mt-0.5">
-            Post-meetup ratings and suggestions submitted by Pune Shufflers
+          <h2 className="text-2xl font-heading font-extrabold text-[#1B1D2A] tracking-tight tabular-nums">
+            Feedback (<AnimatedNumber value={feedbackList.length} />)
+          </h2>
+          <p className="text-xs text-[#6B6E80] mt-1">
+            Post-meetup ratings and comments from attendees
           </p>
         </div>
 
         <select
           value={selectedEventId}
           onChange={e => setSelectedEventId(e.target.value)}
-          className="bg-[#151E4D] border border-[#283677] rounded-xl px-3 py-2 text-xs text-[#F8FAFC] focus:outline-none focus:border-[#FF751F]"
+          className="bg-white border border-[#1B1D2A]/15 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#1B1D2A] focus:outline-none focus:border-[#182A5C] transition-colors"
         >
           <option value="all">All Meetups</option>
           {events.map(ev => (
@@ -51,92 +69,95 @@ export const AdminCommunityFeedback: React.FC = () => {
       </div>
 
       {/* Average Ratings Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-4 rounded-2xl bg-[#151E4D] border border-[#283677] text-center">
-          <span className="text-[10px] text-[#94A3B8] uppercase tracking-wider block font-bold">Overall Rating</span>
-          <div className="flex items-center justify-center gap-1 text-2xl font-heading font-bold text-[#FFD230] mt-1">
-            <Star className="w-5 h-5 fill-[#FFD230]" />
-            <span>{avgOverall}</span>
-          </div>
-          <span className="text-[10px] text-[#64748B]">out of 5.0</span>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-[#151E4D] border border-[#283677] text-center">
-          <span className="text-[10px] text-[#94A3B8] uppercase tracking-wider block font-bold">Venue & Vibe</span>
-          <div className="flex items-center justify-center gap-1 text-2xl font-heading font-bold text-[#FFD230] mt-1">
-            <Star className="w-5 h-5 fill-[#FFD230]" />
-            <span>{avgVenue}</span>
-          </div>
-          <span className="text-[10px] text-[#64748B]">Comfort & lighting</span>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-[#151E4D] border border-[#283677] text-center">
-          <span className="text-[10px] text-[#94A3B8] uppercase tracking-wider block font-bold">Game Selection</span>
-          <div className="flex items-center justify-center gap-1 text-2xl font-heading font-bold text-[#FFD230] mt-1">
-            <Star className="w-5 h-5 fill-[#FFD230]" />
-            <span>{avgGame}</span>
-          </div>
-          <span className="text-[10px] text-[#64748B]">Variety & difficulty</span>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-[#151E4D] border border-[#283677] text-center">
-          <span className="text-[10px] text-[#94A3B8] uppercase tracking-wider block font-bold">Host & Explanations</span>
-          <div className="flex items-center justify-center gap-1 text-2xl font-heading font-bold text-[#FFD230] mt-1">
-            <Star className="w-5 h-5 fill-[#FFD230]" />
-            <span>{avgHost}</span>
-          </div>
-          <span className="text-[10px] text-[#64748B]">Welcoming & rules</span>
-        </div>
-      </div>
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.24, ease: EASE_SETTLE }}
+        className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#1B1D2A]/10 card-cushion py-5 text-center tabular-nums"
+      >
+        {ratingMetrics.map(metric => (
+          <motion.div
+            key={metric.label}
+            whileHover={{ y: -2, scale: 1.02 }}
+            transition={SPRING_PLAYFUL}
+            className="group py-2 sm:py-0 px-4 flex flex-col items-center"
+          >
+            <span className="text-xs text-[#6B6E80] block font-semibold">{metric.label}</span>
+            <div className="flex items-center justify-center gap-1.5 text-2xl font-heading font-extrabold text-[#945D06] mt-1.5">
+              <Star className="w-5 h-5 fill-[#F4B63F] text-[#D97706] transition-transform duration-200 group-hover:scale-115 group-hover:rotate-12" />
+              <AnimatedNumber value={metric.value} decimals={1} />
+            </div>
+            <div className="w-20 h-1.5 rounded-full bg-[#F7F1E3] mt-2 overflow-hidden">
+              <AnimatedBar
+                percent={Math.min(100, (metric.value / 5) * 100)}
+                className="h-full rounded-full bg-gradient-to-r from-[#F4B63F] to-[#E85D1A]"
+              />
+            </div>
+          </motion.div>
+        ))}
+      </motion.div>
 
       {/* Submissions List */}
-      <div className="space-y-3">
+      <StaggerContainer key={selectedEventId} className="space-y-3">
         {filtered.length === 0 ? (
-          <div className="p-8 rounded-2xl bg-[#151E4D] border border-[#283677] text-center text-xs text-[#94A3B8]">
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.24, ease: EASE_SETTLE }}
+            className="p-10 card-cushion text-center text-xs text-[#6B6E80]"
+          >
             No feedback submissions recorded for this selection yet.
-          </div>
+          </motion.div>
         ) : (
           filtered.map(fb => (
-            <div
-              key={fb.id}
-              className="p-5 rounded-2xl bg-[#151E4D] border border-[#283677] shadow-lg space-y-3"
-            >
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div>
-                  <span className="text-xs font-heading font-bold text-[#F8FAFC]">
-                    {fb.isAnonymous ? '🕵️ Anonymous Shuffler' : fb.participantName}
-                  </span>
-                  <span className="text-xs text-[#94A3B8] ml-2">• {fb.eventTitle}</span>
+            <StaggerItem key={fb.id}>
+              <motion.div
+                whileHover={{ y: -2, scale: 1.005 }}
+                transition={SPRING_PLAYFUL}
+                className="p-5 card-cushion card-interactive space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-heading font-bold text-[#1B1D2A] inline-flex items-center gap-1.5">
+                      {fb.isAnonymous ? (
+                        <>
+                          <EyeOff className="w-3.5 h-3.5 text-[#6B6E80]" />
+                          <span>Anonymous Member</span>
+                        </>
+                      ) : (
+                        fb.participantName
+                      )}
+                    </span>
+                    <span className="text-xs text-[#6B6E80]">· {fb.eventTitle}</span>
+                  </div>
+                  <span className="text-[11px] font-mono text-[#8C8F9E] tabular-nums">{fb.submittedAt}</span>
                 </div>
-                <span className="text-[11px] text-[#64748B]">{fb.submittedAt}</span>
-              </div>
 
-              {/* Rating Badges */}
-              <div className="flex flex-wrap gap-2 text-xs">
-                <span className="px-2.5 py-1 rounded-lg bg-[#1A255C] border border-[#283677] text-[#FFD230] font-bold flex items-center gap-1">
-                  ★ Overall: {fb.overallRating}/5
-                </span>
-                <span className="px-2.5 py-1 rounded-lg bg-[#1A255C] border border-[#283677] text-[#94A3B8]">
-                  Venue: {fb.venueRating}/5
-                </span>
-                <span className="px-2.5 py-1 rounded-lg bg-[#1A255C] border border-[#283677] text-[#94A3B8]">
-                  Games: {fb.gameRating}/5
-                </span>
-                <span className="px-2.5 py-1 rounded-lg bg-[#1A255C] border border-[#283677] text-[#94A3B8]">
-                  Hosts: {fb.hostRating}/5
-                </span>
-              </div>
+                {/* Clean Inline Ratings */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-[#4A4C5C]">
+                  <span className="text-[#945D06] font-bold inline-flex items-center gap-1">
+                    <Star className="w-3.5 h-3.5 fill-[#F4B63F] text-[#D97706]" /> Overall {fb.overallRating}/5
+                  </span>
+                  <span className="text-[#1B1D2A]/20" aria-hidden="true">·</span>
+                  <span>Venue {fb.venueRating}/5</span>
+                  <span className="text-[#1B1D2A]/20" aria-hidden="true">·</span>
+                  <span>Games {fb.gameRating}/5</span>
+                  <span className="text-[#1B1D2A]/20" aria-hidden="true">·</span>
+                  <span>Hosts {fb.hostRating}/5</span>
+                </div>
 
-              {/* Feedback text */}
-              {fb.suggestions && (
-                <p className="text-xs text-[#F8FAFC] bg-[#1A255C] p-3 rounded-xl border border-[#283677] leading-relaxed italic">
-                  "{fb.suggestions}"
-                </p>
-              )}
-            </div>
+                {/* Feedback text */}
+                {fb.suggestions && (
+                  <p className="text-xs text-[#4A4C5C] pt-2.5 border-t border-[#1B1D2A]/8 leading-relaxed">
+                    &ldquo;{fb.suggestions}&rdquo;
+                  </p>
+                )}
+              </motion.div>
+            </StaggerItem>
           ))
         )}
-      </div>
+      </StaggerContainer>
     </div>
   );
 };
+

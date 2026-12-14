@@ -2,19 +2,14 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
-  Sparkles,
-  Users,
-  Coffee,
-  Heart,
-  Dices,
-  Pause,
-  Play,
   ArrowRight
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import cafeVibesImg from '../../assets/images/game_cafe_vibes_1793171611428.jpg';
 import strategyDiceImg from '../../assets/images/game_strategy_dice_1793171652536.jpg';
 import partyFunImg from '../../assets/images/game_party_fun_1793171683492.jpg';
 import { useApp } from '../../context/AppContext';
+import { TactileReveal, EASE_SETTLE } from '../common/MotionPrimitives';
 
 interface WeekendPhotoCarouselProps {
   onExploreEvents?: () => void;
@@ -28,50 +23,60 @@ interface Slide {
   title: string;
   subtitle: string;
   highlight: string;
-  categoryBadge: string;
-  badgeColor: string;
+  categoryLabel: string;
   tags: string[];
-  vibe: string;
 }
 
 const SLIDES: Slide[] = [
   {
     id: 'cafe-meetup',
     image: cafeVibesImg,
-    title: 'The Sunday Afternoon Table Gathering',
-    subtitle: 'Cozy Pune Cafes, Iced Brews & Real Conversations',
+    title: 'Sunday afternoon tables at Pune cafes',
+    subtitle: 'Koregaon Park, Baner & Kalyani Nagar',
     highlight:
-      'Unplug your phone, settle into warm cafe seats in Koregaon Park or Kalyani Nagar, and dive into modern classics like Wingspan, Catan, and Cascadia. Dedicated table hosts teach every single rule!',
-    categoryBadge: 'Pune Tabletop Culture',
-    badgeColor: 'bg-[#FF751F] text-white',
-    tags: ['60% Come Solo', 'Beginners Welcome', 'Dedicated Hosts', 'Partner Cafes'],
-    vibe: 'Warm, welcoming & deeply social'
+      'Grab a coffee, pull up a chair, and jump into games like Wingspan, Catan, or Cascadia. Table hosts stay nearby to teach the rules.',
+    categoryLabel: 'Cafe sessions',
+    tags: ['60% come solo', 'Beginners welcome', 'Hosts teach rules']
   },
   {
     id: 'strategy-dice',
     image: strategyDiceImg,
-    title: 'Dice Rolls, Wooden Meeples & Epic Trades',
-    subtitle: 'Over 120+ Curated Board Games for Every Taste',
+    title: 'Over 120 board games ready to play',
+    subtitle: 'Quick 20-minute fillers to longer strategy games',
     highlight:
-      'From tactile tile-placement to thrilling resource management. Whether you enjoy easy 20-minute fillers or rich strategic eurogames, find fellow players ready to roll the dice with you.',
-    categoryBadge: 'Strategic & Casual Gaming',
-    badgeColor: 'bg-[#4AB4A4] text-[#10173E]',
-    tags: ['120+ Board Games', 'No Experience Needed', 'Tactile Pieces', 'Table Matching'],
-    vibe: 'Engaging, thoughtful & rewarding'
+      'Whether you want a quick round of Azul or a two-hour strategy table, we match players by pace and experience.',
+    categoryLabel: 'Game library',
+    tags: ['120+ titles', 'No experience needed', 'Matched tables']
   },
   {
     id: 'party-laughter',
     image: partyFunImg,
-    title: 'Unfiltered Laughter & Instant Teammates',
-    subtitle: 'From Strangers to Friends in 15 Minutes Flat',
+    title: 'Easy to join solo or with friends',
+    subtitle: 'Party games, word games & social deduction',
     highlight:
-      'Social deduction, word games, secret identities, and hilarious bluffing. Leave the awkward small talk behind—our party tables will have you cheering and sharing high-fives in no time.',
-    categoryBadge: 'Social & Party Games',
-    badgeColor: 'bg-[#9440DD] text-white',
-    tags: ['High Energy', 'Zero Awkwardness', 'Icebreaker Tables', 'Sunday 3-8 PM'],
-    vibe: 'Electric, joyful & contagious energy'
+      'Most people walk in alone on their first Sunday. Icebreaker tables get everyone talking within the first ten minutes.',
+    categoryLabel: 'Party tables',
+    tags: ['Sunday 3–8 PM', 'Icebreaker tables', 'Solo friendly']
   }
 ];
+
+const slideImageVariants = {
+  enter: (direction: number) => ({
+    opacity: 0,
+    x: direction > 0 ? 28 : -28,
+    scale: 1.03
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+    scale: 1
+  },
+  exit: (direction: number) => ({
+    opacity: 0,
+    x: direction > 0 ? -24 : 24,
+    scale: 0.99
+  })
+};
 
 export const WeekendPhotoCarousel: React.FC<WeekendPhotoCarouselProps> = ({
   onExploreEvents,
@@ -80,6 +85,7 @@ export const WeekendPhotoCarousel: React.FC<WeekendPhotoCarouselProps> = ({
 }) => {
   const { communityStats } = useApp();
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [direction, setDirection] = useState(1);
   const [isPaused, setIsPaused] = useState(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -87,24 +93,26 @@ export const WeekendPhotoCarousel: React.FC<WeekendPhotoCarouselProps> = ({
     if ((slide.id === 'cafe-meetup' || slide.id === 'cafe-vibes') && communityStats?.soloPercentage) {
       return {
         ...slide,
-        tags: slide.tags.map(t => t.includes('Come Solo') ? `${communityStats.soloPercentage} Come Solo` : t)
+        tags: slide.tags.map(t => (t.includes('come solo') ? `${communityStats.soloPercentage} come solo` : t))
       };
     }
     if (slide.id === 'strategy-dice' && communityStats?.gamesTaught) {
       return {
         ...slide,
-        subtitle: `Over ${communityStats.gamesTaught} Curated Board Games for Every Taste`,
-        tags: slide.tags.map(t => t.includes('Board Games') ? `${communityStats.gamesTaught} Board Games` : t)
+        title: `Over ${communityStats.gamesTaught} board games ready to play`,
+        tags: slide.tags.map(t => (t.includes('titles') ? `${communityStats.gamesTaught} titles` : t))
       };
     }
     return slide;
   });
 
   const nextSlide = () => {
+    setDirection(1);
     setCurrentIndex(prev => (prev + 1) % dynamicSlides.length);
   };
 
   const prevSlide = () => {
+    setDirection(-1);
     setCurrentIndex(prev => (prev - 1 + dynamicSlides.length) % dynamicSlides.length);
   };
 
@@ -115,159 +123,151 @@ export const WeekendPhotoCarousel: React.FC<WeekendPhotoCarouselProps> = ({
     }
 
     timerRef.current = setInterval(() => {
+      setDirection(1);
       setCurrentIndex(prev => (prev + 1) % dynamicSlides.length);
-    }, 6000);
+    }, 3000);
 
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [isPaused, dynamicSlides.length]);
+  }, [isPaused, currentIndex, dynamicSlides.length]);
 
   const currentSlide = dynamicSlides[currentIndex];
 
   return (
-    <section
-      aria-label="Weekend Experience Gallery"
-      className="rounded-3xl bg-[#151E4D] border border-[#283677] p-5 sm:p-7 shadow-xl overflow-hidden relative"
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
-    >
-      {/* Header bar */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
-        <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#1A255C] border border-[#283677] text-xs font-bold text-[#FFD230] uppercase tracking-wider mb-2 font-heading">
-            <Sparkles className="w-3.5 h-3.5 text-[#FFD230]" />
-            <span>Community Gallery</span>
-          </div>
-          <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight font-heading">
-            See What Your Weekend Could Look Like
-          </h2>
-          <p className="text-sm text-[#CBD5E1] mt-1 max-w-2xl">
-            A glimpse into our Sunday afternoons: tactile games, iced lattes, unfiltered laughter, and an inviting table waiting for you in Pune.
-          </p>
-        </div>
-
-        {/* Carousel controls */}
-        <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsPaused(!isPaused)}
-            aria-label={isPaused ? 'Resume autoplay' : 'Pause autoplay'}
-            className="p-2 rounded-xl bg-[#1A255C] border border-[#283677] hover:bg-[#202D6E] text-[#94A3B8] hover:text-white transition-colors"
-            title={isPaused ? 'Resume slideshow' : 'Pause slideshow'}
-          >
-            {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={prevSlide}
-            aria-label="Previous photo"
-            className="p-2.5 rounded-xl bg-[#1A255C] border border-[#283677] hover:bg-[#202D6E] hover:border-[#FF751F]/60 text-white transition-all active:scale-95"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={nextSlide}
-            aria-label="Next photo"
-            className="p-2.5 rounded-xl bg-[#1A255C] border border-[#283677] hover:bg-[#202D6E] hover:border-[#FF751F]/60 text-white transition-all active:scale-95"
-          >
-            <ChevronRight className="w-5 h-5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Main Slide Card */}
-      <div className="relative rounded-2xl overflow-hidden bg-[#10173E] border border-[#283677] min-h-[380px] lg:min-h-[460px] flex flex-col lg:flex-row group">
-        {/* Photo view */}
-        <div className="relative w-full lg:w-3/5 h-64 sm:h-80 lg:h-auto overflow-hidden bg-black/40">
-          <img
-            src={currentSlide.image}
-            alt={currentSlide.title}
-            className="w-full h-full object-cover object-center transition-all duration-700 ease-out group-hover:scale-105"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#10173E] via-transparent to-black/20 lg:bg-gradient-to-r lg:from-transparent lg:to-[#10173E]" />
-
-          {/* Badge over photo */}
-          <div className="absolute top-4 left-4 flex items-center gap-2">
-            <span
-              className={`px-3 py-1 rounded-full text-xs font-bold font-heading shadow-md ${currentSlide.badgeColor}`}
-            >
-              {currentSlide.categoryBadge}
-            </span>
-            <span className="hidden sm:inline-flex px-3 py-1 rounded-full text-xs font-medium bg-black/60 backdrop-blur-md text-[#CBD5E1] border border-white/10">
-              {currentSlide.vibe}
-            </span>
-          </div>
-
-          {/* Slide counter indicator */}
-          <div className="absolute bottom-4 left-4 px-3 py-1 rounded-full bg-black/70 backdrop-blur-md text-xs font-semibold text-white border border-white/15">
-            {currentIndex + 1} of {SLIDES.length}
-          </div>
-        </div>
-
-        {/* Narrative & Details */}
-        <div className="w-full lg:w-2/5 p-6 sm:p-8 flex flex-col justify-between bg-[#10173E] space-y-6">
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-[#FFD230] font-heading">
-                {currentSlide.subtitle}
-              </span>
-              <h3 className="text-xl sm:text-2xl font-black text-white tracking-tight leading-snug font-heading">
-                {currentSlide.title}
-              </h3>
-            </div>
-
-            <p className="text-sm text-[#CBD5E1] leading-relaxed">
-              {currentSlide.highlight}
+    <TactileReveal>
+      <section
+        aria-label="Weekend Experience Gallery"
+        className="space-y-5"
+        onMouseEnter={() => setIsPaused(true)}
+        onMouseLeave={() => setIsPaused(false)}
+      >
+        {/* Header bar directly on canvas */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#1B1D2A] tracking-tight font-heading">
+              Around the tables
+            </h2>
+            <p className="text-sm text-[#4A4C5C] mt-1">
+              What a typical Sunday afternoon looks like.
             </p>
-
-            {/* Tag Pills */}
-            <div className="flex flex-wrap gap-2 pt-2">
-              {currentSlide.tags.map((tag, i) => (
-                <span
-                  key={i}
-                  className="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#1A255C] border border-[#283677] text-[#94A3B8]"
-                >
-                  {tag}
-                </span>
-              ))}
-            </div>
           </div>
 
-          {/* Action Row */}
-          <div className="pt-4 border-t border-[#283677]/60 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            {!isAuthenticated ? (
-              <button
-                type="button"
-                onClick={onJoinClick}
-                className="px-5 py-3 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-bold text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 group/btn active:scale-95"
-              >
-                <span>Save a Seat This Sunday</span>
-                <ArrowRight className="w-4 h-4 group-hover/btn:translate-x-1 transition-transform" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onExploreEvents}
-                className="px-5 py-3 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-bold text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 group/btn active:scale-95"
-              >
-                <span>Browse Upcoming Meetups</span>
-                <ArrowRight className="w-4 h-4 group-hover/btn:translate-x-1 transition-transform" />
-              </button>
-            )}
-
+          <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
             <button
               type="button"
-              onClick={onExploreEvents}
-              className="px-4 py-3 rounded-xl bg-[#1A255C] hover:bg-[#202D6E] border border-[#283677] text-[#CBD5E1] hover:text-white font-semibold text-xs transition-colors text-center"
+              onClick={prevSlide}
+              aria-label="Previous photo"
+              className="p-2.5 rounded-full bg-[#F7F1E3] border border-[#1B1D2A]/12 hover:bg-[#EFE6D2] text-[#182A5C] transition-all duration-150 hover:scale-105 active:scale-95 cursor-pointer"
             >
-              See All Events
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={nextSlide}
+              aria-label="Next photo"
+              className="p-2.5 rounded-full bg-[#F7F1E3] border border-[#1B1D2A]/12 hover:bg-[#EFE6D2] text-[#182A5C] transition-all duration-150 hover:scale-105 active:scale-95 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
-      </div>
 
-    </section>
+        {/* Main Slide Spread (Single elevated cushioned card, no nested frames) */}
+        <div className="card-cushion overflow-hidden min-h-[340px] lg:min-h-[390px] flex flex-col lg:flex-row">
+          <div className="relative w-full lg:w-3/5 h-60 sm:h-72 lg:h-auto overflow-hidden bg-[#F7F1E3]">
+            <AnimatePresence mode="wait" custom={direction}>
+              <motion.img
+                key={currentSlide.id}
+                src={currentSlide.image}
+                alt={currentSlide.title}
+                custom={direction}
+                variants={slideImageVariants}
+                initial="enter"
+                animate="center"
+                exit="exit"
+                transition={{ duration: 0.3, ease: EASE_SETTLE }}
+                className="w-full h-full object-cover object-center"
+              />
+            </AnimatePresence>
+
+            <div className="absolute bottom-3.5 left-3.5 px-3 py-1 rounded-full bg-[#182A5C]/90 text-[11px] font-bold text-[#FDFCF4] tabular-nums shadow-sm z-10">
+              {currentIndex + 1} / {SLIDES.length}
+            </div>
+
+            {/* Subtle autoplay progress bar */}
+            {!isPaused && (
+              <motion.div
+                key={`progress-${currentIndex}`}
+                initial={{ scaleX: 0 }}
+                animate={{ scaleX: 1 }}
+                transition={{ duration: 3, ease: 'linear' }}
+                className="absolute bottom-0 left-0 right-0 h-1 bg-[#F8D987] origin-left z-10"
+              />
+            )}
+          </div>
+
+          <div className="w-full lg:w-2/5 p-6 sm:p-8 flex flex-col justify-between space-y-5 bg-white">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={currentSlide.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.24, ease: EASE_SETTLE }}
+                className="space-y-3"
+              >
+                <div className="space-y-1.5">
+                  <span className="text-xs font-extrabold text-[#E85D1A] font-heading block">
+                    {currentSlide.categoryLabel}
+                  </span>
+                  <h3 className="text-2xl font-extrabold text-[#1B1D2A] tracking-tight leading-snug font-heading">
+                    {currentSlide.title}
+                  </h3>
+                </div>
+
+                <p className="text-sm text-[#4A4C5C] leading-relaxed">
+                  {currentSlide.highlight}
+                </p>
+
+                <p className="text-xs font-semibold text-[#226F53] pt-1">
+                  {currentSlide.tags.join(' · ')}
+                </p>
+              </motion.div>
+            </AnimatePresence>
+
+            <div className="pt-4 border-t border-[#1B1D2A]/10 flex flex-wrap items-center gap-3.5">
+              {!isAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={onJoinClick}
+                  className="btn-tactile-navy px-5 py-2.5 font-heading font-extrabold text-xs sm:text-sm cursor-pointer whitespace-nowrap"
+                >
+                  Save a Seat This Weekend
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onExploreEvents}
+                  className="btn-tactile-navy px-5 py-2.5 font-heading font-extrabold text-xs sm:text-sm cursor-pointer whitespace-nowrap"
+                >
+                  Browse Meetups
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onExploreEvents}
+                className="link-wavy px-1 py-1.5 text-xs font-bold text-[#182A5C] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <span>All events</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </TactileReveal>
   );
 };
+

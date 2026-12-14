@@ -107,7 +107,7 @@ export function getGoogleCalendarUrl(event: ShuffleEvent, registration?: Registr
     `1. Arrive 10-15 minutes early to grab your opening table.\n` +
     `2. Beginners are warmly welcome; our hosts explain all rules!\n` +
     `3. Flash your digital QR code at the door for instant check-in.\n` +
-    `4. Need help? Ping host Aman / Parimal on WhatsApp!`;
+    `4. Need help? Ping hosts Parimal / Diksha on WhatsApp!`;
 
   const params = new URLSearchParams({
     action: 'TEMPLATE',

@@ -4,7 +4,6 @@
     "name": "Varad",
     "email": "varad@socialshuffle.in",
     "phone": "+91 98221 12345",
-    "password": "shuffler123",
     "username": "varad",
     "area": "Koregaon Park",
     "avatar": "https://api.dicebear.com/7.x/bottts/svg?seed=Varad",
@@ -14,14 +13,14 @@
     "totalRegistrations": 0,
     "gamesPlayedIds": [],
     "venuesVisited": [],
-    "totalPaxBrought": 0
+    "totalPaxBrought": 0,
+    "passwordHash": "pbkdf2_sha512$100000$ee67d4fe9787ee5ed84fc3525e21d751$d4a221c42b675d9ed2b9067eb3c954328c8da5deb491de8f1606a453780702032a14cec38f477f9f7cf708ccb4b1c7b98077581c91ca37c3b9e8220d99d1ad0b"
   },
   {
     "id": "p-mw97kkb5",
     "name": "Aman Sharma",
     "email": "aman.sharma@example.com",
     "phone": "9822099112",
-    "password": "mysecretpass",
     "username": "aman.sharma",
     "area": "Baner",
     "avatar": "https://api.dicebear.com/7.x/bottts/svg?seed=Aman%20Sharma",
@@ -31,7 +30,8 @@
     "totalRegistrations": 0,
     "gamesPlayedIds": [],
     "venuesVisited": [],
-    "totalPaxBrought": 0
+    "totalPaxBrought": 0,
+    "passwordHash": "pbkdf2_sha512$100000$a805080107a6b49b85fd5f9f377c91ef$e119c1b99395a5a19623dabff9d05d5af682d6793c7b6d82fc208d9c52e5d1a93cbabf2abaf718ed4ce4e8fb22474330a00c0cc26b8223c886b622ac0638a92d"
   },
   {
     "id": "p-priya",
@@ -60,8 +60,8 @@
     "totalPaxBrought": 3,
     "lastAttendedEventId": "ev-ss3",
     "lastAttendedEventTitle": "Secret Social & Mystery Games",
-    "password": "shuffler123",
-    "username": "priya.nair"
+    "username": "priya.nair",
+    "passwordHash": "pbkdf2_sha512$100000$15cc3fbbc36e99cc7a0ec9c71a7ee58d$88c49586242631d0d960e9e0d40fadc4397a7801233ff85d82b757309c42b3107aa8eda0bd5b55da7faaf6a3076d36c56a361080ec7cdbf6fe4d6466cdb1f257"
   },
   {
     "id": "p-rohan",
@@ -90,8 +90,8 @@
     "totalPaxBrought": 8,
     "lastAttendedEventId": "ev-ss3",
     "lastAttendedEventTitle": "Secret Social & Mystery Games",
-    "password": "shuffler123",
-    "username": "rohan.deshmukh"
+    "username": "rohan.deshmukh",
+    "passwordHash": "pbkdf2_sha512$100000$3b237a9cc4746fb4cbf57ff7406e4aa1$ebf46b3dde9018f28cf88ddfd9375d22c5a7ef0c1ffba19f67f1e358f7e08b8ba9e070d60ab61b25bc3d2fef0527c00226d25550c2605fc4d88e89955fec097b"
   },
   {
     "id": "p-ananya",
@@ -118,8 +118,8 @@
     "totalPaxBrought": 5,
     "lastAttendedEventId": "ev-ss3",
     "lastAttendedEventTitle": "Secret Social & Mystery Games",
-    "password": "shuffler123",
-    "username": "ananya.k"
+    "username": "ananya.k",
+    "passwordHash": "pbkdf2_sha512$100000$72d35954e8d6fa525fbce6137a172c0e$1c8397ce70a9818a41051fa7795aa04c45768f184e25ad68031e5885ebe288ad72fcbac45b05307dba63880d041bed0c842f64ae652093fa19cf7f73bcd880f4"
   },
   {
     "id": "p-tanmay",
@@ -146,8 +146,8 @@
     "totalPaxBrought": 2,
     "lastAttendedEventId": "ev-ss2",
     "lastAttendedEventTitle": "Strategy & Heavyweight Battles",
-    "password": "shuffler123",
-    "username": "tanmay.j"
+    "username": "tanmay.j",
+    "passwordHash": "pbkdf2_sha512$100000$08c114551db61b37b45bf098c9b03c6c$66b290d09c9c198bd32c8140a04443fcd223d200183fb51a801403e17cb0edfaf4f423526621c245d61f4f2812dedfdb1e691a4de14b215fb5729ef2b501b2cf"
   },
   {
     "id": "p-sneha",
@@ -174,8 +174,8 @@
     "totalPaxBrought": 1,
     "lastAttendedEventId": "ev-ss3",
     "lastAttendedEventTitle": "Secret Social & Mystery Games",
-    "password": "shuffler123",
-    "username": "sneha.patil"
+    "username": "sneha.patil",
+    "passwordHash": "pbkdf2_sha512$100000$2e1943ae0988eb1b02618b844be06645$5c7fb46946ce5428bb0c85232a7550aeca5bf89a0bd5d34cd360b2071eb5f6fdc35946c32616849cac7367162bb8fa1584087cee27934ad10e1ad1a12148707d"
   },
   {
     "id": "p-aditya",
@@ -203,8 +203,8 @@
     "totalPaxBrought": 6,
     "lastAttendedEventId": "ev-ss3",
     "lastAttendedEventTitle": "Secret Social & Mystery Games",
-    "password": "shuffler123",
-    "username": "aditya.shinde"
+    "username": "aditya.shinde",
+    "passwordHash": "pbkdf2_sha512$100000$68d9e49f9439565500ce621090d3ea70$4029f64dbf8d9d163a1e703920a3c73c4935582efae0b0f999dfaba46bcd65c7f6ccf55997c4f700d19f9e271dca124304c3edaae8587bd40a9d632e43fcf7d4"
   },
   {
     "id": "p-meera-nov2",
@@ -224,8 +224,8 @@
       "FC Road Social"
     ],
     "totalPaxBrought": 1,
-    "password": "shuffler123",
-    "username": "meera.rao"
+    "username": "meera.rao",
+    "passwordHash": "pbkdf2_sha512$100000$ca333067aec78dacb378eaba05dff648$9254a90f4a370745e8a5e3ea1d66f476b498502b89e068f185af36b8fd3ca991c8b988630b0f1cd4be1e3a43e4000803378493602d6772d4bce5877b780ebbd3"
   },
   {
     "id": "p-kunal-nov4",
@@ -246,8 +246,8 @@
       "Toit Brewery"
     ],
     "totalPaxBrought": 2,
-    "password": "shuffler123",
-    "username": "kunal.bapat"
+    "username": "kunal.bapat",
+    "passwordHash": "pbkdf2_sha512$100000$d30ee396a95edf39a622819bf608c273$66016ee6e0bed82fc1077790435e69a75f1be90cae4a31713fc848d0450690107fa11bad228cb5fcd1ad5d03bb2d23b94036ec023291530342b2930b4f60c8cd"
   },
   {
     "id": "p-neha-nov6",
@@ -268,8 +268,8 @@
       "Effingut KP"
     ],
     "totalPaxBrought": 0,
-    "password": "shuffler123",
-    "username": "neha.mahajan"
+    "username": "neha.mahajan",
+    "passwordHash": "pbkdf2_sha512$100000$24d837e53a5fbd3ab6b1714bc53cdc07$5b934d1d17c4125c2c2517175e5fc07a13acb0945f6f076b3ff43f919790e24a61f0f423bff349bbea3c4a1c1a44ec2c02a565fd0d330da42b8bdd2ebd154213"
   },
   {
     "id": "p-vikram-nov7",
@@ -290,8 +290,8 @@
       "Toit Brewery"
     ],
     "totalPaxBrought": 1,
-    "password": "shuffler123",
-    "username": "vikram.sen"
+    "username": "vikram.sen",
+    "passwordHash": "pbkdf2_sha512$100000$3f2e7cce057474bd96f54515e508994f$4851243c86a8664c4078eae5746b097be44d2b0fa61e9532c70cae9abd344d66c56f17e66b7f7791c3befce470ff3eb699b4eb683c32db4c07c844b11d522b77"
   },
   {
     "id": "p-pooja-nov8",
@@ -312,8 +312,8 @@
       "FC Road Social"
     ],
     "totalPaxBrought": 0,
-    "password": "shuffler123",
-    "username": "pooja.hegde"
+    "username": "pooja.hegde",
+    "passwordHash": "pbkdf2_sha512$100000$cb6b453a1823f0192cd884982411c421$ad3bba0988c597f1eed0c5d9fe2b7db23e7f2543816343c8022a1748fbf3fc8f4a9f3dcd3bb62310c419aaab617c3e39554eecbdbd50c7b7e50fd7bee8780f13"
   },
   {
     "id": "p-siddharth-nov10",
@@ -329,7 +329,7 @@
     "gamesPlayedIds": [],
     "venuesVisited": [],
     "totalPaxBrought": 0,
-    "password": "shuffler123",
-    "username": "siddharth.v"
+    "username": "siddharth.v",
+    "passwordHash": "pbkdf2_sha512$100000$878f7507f8cc71cd594dcf637ebe9d72$481637afce5c999c5dbade6402f552e6fb41a2a0e06717347fbdc592282558fe2e57269d3675315748b8d4065c321600e3dd5633ae848c0f97d1a5dacf1062ea"
   }
 ]

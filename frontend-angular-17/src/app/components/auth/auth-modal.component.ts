@@ -124,14 +124,24 @@ import { AuthService } from '../../services/auth.service';
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    (click)="quickLogin('admin@socialshuffle.com')"
-                    class="w-full mt-2 p-2 text-left rounded-lg bg-[#111C3B]/60 border border-[#1F305E] hover:border-[#FF6036]/60 text-xs flex items-center justify-between"
-                  >
-                    <div class="font-semibold text-slate-200">Aman Joshi (Host)</div>
-                    <span class="text-[10px] bg-[#FF6036]/20 text-[#FF8566] px-1.5 py-0.5 rounded font-mono">Super Admin</span>
-                  </button>
+                  <div class="grid grid-cols-2 gap-2 mt-2">
+                    <button
+                      type="button"
+                      (click)="quickLogin('parimalmshete@gmail.com')"
+                      class="p-2 text-left rounded-lg bg-[#111C3B]/60 border border-[#1F305E] hover:border-[#FF6036]/60 text-xs flex items-center justify-between"
+                    >
+                      <div class="font-semibold text-slate-200">Parimal Shete</div>
+                      <span class="text-[10px] bg-[#FF6036]/20 text-[#FF8566] px-1.5 py-0.5 rounded font-mono">Admin</span>
+                    </button>
+                    <button
+                      type="button"
+                      (click)="quickLogin('birladiksha01@gmail.com')"
+                      class="p-2 text-left rounded-lg bg-[#111C3B]/60 border border-[#1F305E] hover:border-[#FF6036]/60 text-xs flex items-center justify-between"
+                    >
+                      <div class="font-semibold text-slate-200">Diksha</div>
+                      <span class="text-[10px] bg-[#FF6036]/20 text-[#FF8566] px-1.5 py-0.5 rounded font-mono">Admin</span>
+                    </button>
+                  </div>
                 </div>
               </form>
             } @else {

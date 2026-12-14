@@ -66,21 +66,22 @@ export class AuthService {
   login(credentials: LoginCredentials): Promise<{ success: boolean; message: string }> {
     const ident = credentials.emailOrPhone.trim().toLowerCase();
 
-    // Check if admin login
-    if (ident === 'admin@socialshuffle.com' || ident === '+91 98220 11223' || ident === 'admin') {
+    // Check if admin login (Parimal or Diksha)
+    if (ident === 'parimalmshete@gmail.com' || ident === 'birladiksha01@gmail.com' || ident === '+91 92849 83072' || ident === 'admin') {
+      const isDiksha = ident === 'birladiksha01@gmail.com';
       const adminUser: AuthUser = {
-        id: 'u-admin',
-        name: 'Aman Joshi',
-        email: 'admin@socialshuffle.com',
-        phone: '+91 98220 11223',
+        id: isDiksha ? 'u-admin-diksha' : 'u-admin-parimal',
+        name: isDiksha ? 'Diksha' : 'Parimal Shete',
+        email: isDiksha ? 'birladiksha01@gmail.com' : 'parimalmshete@gmail.com',
+        phone: '+91 92849 83072',
         role: 'admin',
-        area: 'Pune',
-        bio: 'Social Shuffle Founder & Super Admin'
+        area: isDiksha ? 'Kalyani Nagar, Pune' : 'Koregaon Park, Pune',
+        bio: isDiksha ? 'Social Shuffle Co-Founder & Experience Director' : 'Social Shuffle Co-Founder & Community Architect'
       };
       this.saveSession(adminUser);
       this.role.set('admin');
       this.closeAuthModal();
-      return Promise.resolve({ success: true, message: 'Welcome back, Admin Aman Joshi!' });
+      return Promise.resolve({ success: true, message: `Welcome back, Admin ${adminUser.name}!` });
     }
 
     // Attempt Spring Boot REST login or fallback to participant demo

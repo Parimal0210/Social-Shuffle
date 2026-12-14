@@ -1,4 +1,4 @@
-import { getStoredApiUrl } from './api';
+import { getStoredApiUrl, getSessionAuthToken } from './api';
 
 /**
  * Razorpay Payment Gateway Integration Service
@@ -100,6 +100,18 @@ const resolvePaymentUrl = (endpoint: string): string => {
   return `${base}${clean}`;
 };
 
+const buildPaymentHeaders = (includeJson = false): Record<string, string> => {
+  const headers: Record<string, string> = {};
+  if (includeJson) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const token = getSessionAuthToken();
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return headers;
+};
+
 /**
  * Retrieves the active Razorpay configuration
  */
@@ -107,12 +119,13 @@ export const fetchRazorpayConfig = async (): Promise<RazorpayConfig> => {
   try {
     const res = await fetch(resolvePaymentUrl('/payments/razorpay/config'), {
       mode: 'cors',
-      credentials: 'include'
+      credentials: 'include',
+      headers: buildPaymentHeaders(false)
     });
     if (res.ok) {
       const data = await res.json();
       return {
-        keyId: data.keyId || (import.meta.env.VITE_RAZORPAY_KEY_ID as string) || 'rzp_test_SocialShufflePune',
+        keyId: data.keyId || (import.meta.env.VITE_RAZORPAY_KEY_ID as string) || 'rzp_test_U18pffVsjSIFV1',
         currency: data.currency || 'INR',
         enabled: data.enabled !== false,
         isLive: Boolean(data.isLive),
@@ -126,7 +139,7 @@ export const fetchRazorpayConfig = async (): Promise<RazorpayConfig> => {
 
   const envKey = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_RAZORPAY_KEY_ID) as string;
   return {
-    keyId: envKey || 'rzp_test_SocialShufflePune',
+    keyId: envKey || 'rzp_test_U18pffVsjSIFV1',
     currency: 'INR',
     enabled: true,
     isLive: false,
@@ -146,28 +159,34 @@ export const createRazorpayOrder = async (
       method: 'POST',
       mode: 'cors',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildPaymentHeaders(true),
       body: JSON.stringify(req)
     });
 
-    if (res.ok) {
-      return await res.json();
+    const parsed = await res.json().catch(() => null);
+    if (res.ok && parsed?.orderId) {
+      return parsed;
     }
-  } catch (err) {
-    console.warn('[Razorpay] Backend create-order failed, using local order token:', err);
+
+    return {
+      success: false,
+      orderId: '',
+      amount: Math.round(req.amount * 100),
+      currency: 'INR',
+      keyId: '',
+      message: parsed?.message || parsed?.error || `Failed to create Razorpay order (HTTP ${res.status}).`
+    };
+  } catch (err: any) {
+    console.warn('[Razorpay] Backend create-order failed:', err);
+    return {
+      success: false,
+      orderId: '',
+      amount: Math.round(req.amount * 100),
+      currency: 'INR',
+      keyId: '',
+      message: err?.message || 'Unable to reach Razorpay order server.'
+    };
   }
-
-  // Resilient fallback order generation
-  const fallbackOrderId = `order_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 7)}`;
-  const config = await fetchRazorpayConfig();
-
-  return {
-    success: true,
-    orderId: fallbackOrderId,
-    amount: req.amount * 100, // paise
-    currency: 'INR',
-    keyId: config.keyId
-  };
 };
 
 /**
@@ -187,21 +206,25 @@ export const verifyRazorpayPayment = async (data: {
       method: 'POST',
       mode: 'cors',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildPaymentHeaders(true),
       body: JSON.stringify(data)
     });
 
+    const parsed = await res.json().catch(() => null);
     if (res.ok) {
-      return await res.json();
+      return parsed || { success: true, message: 'Payment confirmed successfully via Razorpay!' };
     }
-  } catch (err) {
+    return {
+      success: false,
+      message: parsed?.message || parsed?.error || `Payment verification failed (HTTP ${res.status}).`
+    };
+  } catch (err: any) {
     console.warn('[Razorpay] Verification endpoint warning:', err);
+    return {
+      success: false,
+      message: err?.message || 'Unable to reach payment verification server. Please try again.'
+    };
   }
-
-  return {
-    success: true,
-    message: 'Payment confirmed successfully via Razorpay!'
-  };
 };
 
 /**

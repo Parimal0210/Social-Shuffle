@@ -13,12 +13,21 @@ import {
   FileCheck,
   Info,
   Mail,
-  QrCode,
-  Sparkles
+  Database
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useApp } from '../../context/AppContext';
 import { parseExcelOrCsv, ParseResult } from '../../utils/excelImport';
+import { downloadDatabaseDirectoryExcel } from '../../utils/databaseDirectoryExport';
+import { motion } from 'motion/react';
+import {
+  SPRING_PLAYFUL,
+  AnimatedNumber,
+  PopBanner,
+  SmoothAccordion,
+  StaggerContainer,
+  StaggerItem
+} from '../common/MotionPrimitives';
 
 interface AdminImportExportProps {
   initialEventId?: string;
@@ -41,6 +50,7 @@ export const AdminImportExport: React.FC<AdminImportExportProps> = ({ initialEve
   const [csvText, setCsvText] = useState<string>('');
   const [fileBuffer, setFileBuffer] = useState<ArrayBuffer | null>(null);
   const [fileName, setFileName] = useState<string>('');
+  const [isDragging, setIsDragging] = useState<boolean>(false);
   const [importResult, setImportResult] = useState<{
     importedCount: number;
     errors: string[];
@@ -106,6 +116,7 @@ export const AdminImportExport: React.FC<AdminImportExportProps> = ({ initialEve
   // Handle Drag & Drop
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
+    setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
     if (!file) return;
     setFileName(file.name);
@@ -199,44 +210,47 @@ export const AdminImportExport: React.FC<AdminImportExportProps> = ({ initialEve
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h2 className="text-xl font-black text-white tracking-tight">Excel & CSV Registration Hub</h2>
-        <p className="text-xs text-slate-400 mt-0.5">
-          Bulk import attendee registrations from Razorpay, BookMyShow, Townscript, or custom spreadsheets with automated QR code pass delivery
+      <div className="pb-4 border-b border-[#1B1D2A]/10">
+        <h2 className="text-2xl font-heading font-extrabold text-[#1B1D2A] tracking-tight">Import &amp; Export</h2>
+        <p className="text-xs text-[#6B6E80] mt-1">
+          Import registrations from Razorpay, BookMyShow, or CSV files and send ticket passes
         </p>
       </div>
 
       {/* Bulk Importer Section */}
-      <div className="p-6 rounded-2xl bg-[#161822] border border-slate-800 shadow-xl space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+      <div className="p-6 card-cushion space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#1B1D2A]/10">
           <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <FileSpreadsheet className="w-5 h-5 text-[#4AB4A4]" />
+            <h3 className="text-base font-heading font-extrabold text-[#1B1D2A] flex items-center gap-2">
+              <FileSpreadsheet className="w-5 h-5 text-[#226F53]" />
               <span>Import Excel / CSV to Event</span>
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Supports .xlsx, .xls, .csv spreadsheets. Ignores extra columns and filters only captured bookings.
+            <p className="text-xs text-[#6B6E80] mt-0.5">
+              Supports .xlsx, .xls, and .csv files. Only captured bookings are imported.
             </p>
           </div>
 
-          <button
+          <motion.button
+            whileHover={{ y: -2, scale: 1.02 }}
+            whileTap={{ scale: 0.96 }}
+            transition={SPRING_PLAYFUL}
             onClick={downloadSampleTemplate}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-800/80 text-slate-300 hover:text-white text-xs font-semibold self-start sm:self-center transition-all"
+            className="btn-tactile-cream px-4 py-2 text-xs flex items-center gap-1.5 self-start sm:self-center cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5 text-[#4AB4A4]" />
-            <span>Download Formatted Template</span>
-          </button>
+            <Download className="w-3.5 h-3.5 text-[#226F53]" />
+            <span>Download Template</span>
+          </motion.button>
         </div>
 
         {/* Target event selection */}
         <div>
-          <label className="block text-slate-400 font-semibold text-xs mb-1">
-            Target Meetup Event for Imported Bookings:
+          <label className="block text-[#4A4C5C] font-bold text-xs mb-1.5">
+            Target Meetup Event
           </label>
           <select
             value={targetEventId}
             onChange={e => setTargetEventId(e.target.value)}
-            className="w-full sm:max-w-md bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#4AB4A4]"
+            className="w-full sm:max-w-md bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#1B1D2A] focus:outline-none focus:border-[#182A5C]"
           >
             {events.map(ev => (
               <option key={ev.id} value={ev.id}>
@@ -247,14 +261,33 @@ export const AdminImportExport: React.FC<AdminImportExportProps> = ({ initialEve
         </div>
 
         {/* Drag and drop zone */}
-        <div
-          onDragOver={e => e.preventDefault()}
+        <motion.div
+          animate={{ scale: isDragging ? 1.015 : 1 }}
+          transition={SPRING_PLAYFUL}
+          onDragEnter={e => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragOver={e => {
+            e.preventDefault();
+            if (!isDragging) setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
-          className="border-2 border-dashed border-slate-700 hover:border-[#4AB4A4]/60 rounded-2xl p-6 text-center space-y-3 bg-slate-900/40 transition-colors"
+          className={`group border-2 border-dashed rounded-2xl p-6 text-center space-y-3 transition-colors ${
+            isDragging
+              ? 'border-[#226F53] bg-[#E6F4EE]/60'
+              : 'border-[#1B1D2A]/16 hover:border-[#226F53]/60 bg-[#F7F1E3]/70'
+          }`}
         >
-          <Upload className="w-8 h-8 text-[#4AB4A4] mx-auto" />
+          <motion.div
+            animate={isDragging ? { y: -4, scale: 1.15 } : { y: 0, scale: 1 }}
+            transition={SPRING_PLAYFUL}
+          >
+            <Upload className="w-7 h-7 text-[#226F53] mx-auto transition-transform duration-200 group-hover:-translate-y-0.5" />
+          </motion.div>
           <div>
-            <label className="text-xs font-bold text-[#4AB4A4] hover:underline cursor-pointer">
+            <label className="text-xs font-bold text-[#182A5C] hover:underline cursor-pointer">
               <span>Choose an Excel (.xlsx, .xls) or CSV file</span>
               <input
                 type="file"
@@ -263,21 +296,21 @@ export const AdminImportExport: React.FC<AdminImportExportProps> = ({ initialEve
                 className="hidden"
               />
             </label>
-            <span className="text-xs text-slate-400"> or drag and drop it here</span>
+            <span className="text-xs text-[#6B6E80]"> or drag and drop it here</span>
           </div>
 
-          {fileName && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-400 font-semibold">
+          <PopBanner show={Boolean(fileName)}>
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E6F4EE] border border-[#226F53]/25 text-xs text-[#1B5E44] font-bold">
               <FileCheck className="w-3.5 h-3.5" />
               <span>Loaded: {fileName}</span>
             </div>
-          )}
-        </div>
+          </PopBanner>
+        </motion.div>
 
         {/* Or direct Paste text */}
         <div>
-          <label className="block text-slate-400 font-semibold text-xs mb-1">
-            Or Paste CSV / Tab-Separated Rows Directly:
+          <label className="block text-[#4A4C5C] font-bold text-xs mb-1.5">
+            Or Paste CSV / Tab-Separated Rows
           </label>
           <textarea
             rows={3}
@@ -289,182 +322,175 @@ export const AdminImportExport: React.FC<AdminImportExportProps> = ({ initialEve
               setImportResult(null);
             }}
             placeholder="payment status,full_name,item quantity,email,phone&#10;captured,Rohan Mehra,2,rohan@gmail.com,9890011223&#10;failed,Vikram Singh,1,vikram@gmail.com,9811122334"
-            className="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-white text-xs font-mono focus:outline-none focus:border-[#4AB4A4]"
+            className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl p-3 text-[#1B1D2A] text-xs font-mono focus:outline-none focus:border-[#182A5C] placeholder:text-[#8C8F9E]"
           />
         </div>
 
         {/* Live Detected Columns & Preview */}
-        {previewData && (
-          <div className="space-y-4 pt-2 border-t border-slate-800">
-            {/* Column Mapping Badges */}
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-slate-400 font-semibold flex items-center gap-1">
-                <Info className="w-3.5 h-3.5 text-sky-400" />
-                Detected Columns:
-              </span>
-              <span className={`px-2 py-0.5 rounded-lg border font-mono text-[11px] ${
-                previewData.columns.paymentStatusKey
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                  : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-              }`}>
-                payment status: {previewData.columns.paymentStatusKey || 'All treated captured'}
-              </span>
-              <span className={`px-2 py-0.5 rounded-lg border font-mono text-[11px] ${
-                previewData.columns.fullNameKey
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
-              }`}>
-                full_name: {previewData.columns.fullNameKey || 'Not detected'}
-              </span>
-              <span className="px-2 py-0.5 rounded-lg border border-slate-700 bg-slate-800/80 font-mono text-[11px] text-slate-300">
-                item quantity: {previewData.columns.itemQuantityKey || 'Default (1)'}
-              </span>
-              <span className="px-2 py-0.5 rounded-lg border border-slate-700 bg-slate-800/80 font-mono text-[11px] text-slate-300">
-                email: {previewData.columns.emailKey || 'Fallback'}
-              </span>
-              <span className="px-2 py-0.5 rounded-lg border border-slate-700 bg-slate-800/80 font-mono text-[11px] text-slate-300">
-                phone: {previewData.columns.phoneKey || 'N/A'}
-              </span>
-            </div>
-
-            {/* Metrics cards */}
-            <div className="grid grid-cols-3 gap-3">
-              <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-center">
-                <div className="text-[11px] text-slate-400">Total Rows</div>
-                <div className="text-lg font-black text-white">{previewData.totalRows}</div>
-              </div>
-              <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/30 text-center">
-                <div className="text-[11px] text-emerald-400 font-semibold flex items-center justify-center gap-1">
-                  <Check className="w-3 h-3" />
-                  Captured (To Import)
-                </div>
-                <div className="text-lg font-black text-emerald-300">{previewData.capturedCount}</div>
-              </div>
-              <div className="p-3 rounded-xl bg-rose-950/20 border border-rose-500/20 text-center">
-                <div className="text-[11px] text-rose-400 font-semibold flex items-center justify-center gap-1">
-                  <X className="w-3 h-3" />
-                  Skipped (Non-Captured)
-                </div>
-                <div className="text-lg font-black text-rose-400">{previewData.skippedCount}</div>
-              </div>
-            </div>
-
-            {/* Preview Table */}
-            <div className="border border-slate-800 rounded-xl overflow-hidden">
-              <div className="px-3 py-2 bg-slate-900/80 border-b border-slate-800 flex items-center justify-between text-xs text-slate-300 font-semibold">
-                <span>Spreadsheet Rows Preview (First 8 Rows)</span>
-                <span className="text-[11px] text-slate-400">
-                  Showing {Math.min(previewData.rows.length, 8)} of {previewData.rows.length} rows
+        <SmoothAccordion isOpen={Boolean(previewData)}>
+          {previewData && (
+            <div className="space-y-4 pt-3 border-t border-[#1B1D2A]/10">
+              <p className="text-xs text-[#4A4C5C] flex items-center gap-2 flex-wrap">
+                <Info className="w-3.5 h-3.5 text-[#226F53] shrink-0" />
+                <span className="font-bold text-[#1B1D2A]">Detected:</span>
+                <span>
+                  payment ({previewData.columns.paymentStatusKey || 'all captured'}), name ({previewData.columns.fullNameKey || 'missing'}), qty ({previewData.columns.itemQuantityKey || '1'}), email ({previewData.columns.emailKey || 'auto'}), phone ({previewData.columns.phoneKey || 'N/A'})
                 </span>
+              </p>
+
+              {/* Hairline Preview Metrics */}
+              <div className="grid grid-cols-3 divide-x divide-[#1B1D2A]/10 py-3 border-y border-[#1B1D2A]/10 text-center tabular-nums">
+                <div>
+                  <div className="text-[11px] text-[#6B6E80] font-semibold">Total Rows</div>
+                  <div className="text-lg font-heading font-extrabold text-[#1B1D2A]">
+                    <AnimatedNumber value={previewData.totalRows} />
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#226F53] font-bold inline-flex items-center gap-1">
+                    <Check className="w-3 h-3" />
+                    <span>Captured</span>
+                  </div>
+                  <div className="text-lg font-heading font-extrabold text-[#226F53]">
+                    <AnimatedNumber value={previewData.capturedCount} />
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#D61E26] font-bold inline-flex items-center gap-1">
+                    <X className="w-3 h-3" />
+                    <span>Skipped</span>
+                  </div>
+                  <div className="text-lg font-heading font-extrabold text-[#D61E26]">
+                    <AnimatedNumber value={previewData.skippedCount} />
+                  </div>
+                </div>
               </div>
-              <div className="max-h-60 overflow-y-auto divide-y divide-slate-800/60 font-sans text-xs">
-                {previewData.rows.slice(0, 8).map((r, i) => (
-                  <div
-                    key={i}
-                    className={`px-3 py-2 flex items-center justify-between gap-3 text-xs ${
-                      r.isValid && r.isCaptured
-                        ? 'bg-slate-900/20 hover:bg-slate-800/40 text-slate-200'
-                        : 'bg-rose-950/10 hover:bg-rose-950/20 text-slate-400 opacity-75'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="w-6 text-[10px] font-mono text-slate-500">#{r.originalRowIndex}</span>
 
-                      {/* Payment Status Pill */}
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider shrink-0 ${
-                          r.isCaptured
-                            ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                            : 'bg-rose-500/20 text-rose-400 border border-rose-500/30 line-through'
-                        }`}
-                      >
-                        {r.paymentStatus || 'unknown'}
-                      </span>
+              {/* Preview Table */}
+              <div className="border border-[#1B1D2A]/12 rounded-2xl overflow-hidden bg-white">
+                <div className="px-4 py-2.5 bg-[#F7F1E3] border-b border-[#1B1D2A]/10 flex items-center justify-between text-xs text-[#1B1D2A] font-bold">
+                  <span>Rows Preview (First 8 Rows)</span>
+                  <span className="text-[11px] text-[#6B6E80] font-semibold tabular-nums">
+                    Showing {Math.min(previewData.rows.length, 8)} of {previewData.rows.length} rows
+                  </span>
+                </div>
+                <div className="max-h-60 overflow-y-auto divide-y divide-[#1B1D2A]/8 font-sans text-xs tabular-nums">
+                  {previewData.rows.slice(0, 8).map((r, i) => (
+                    <div
+                      key={i}
+                      className={`px-4 py-2.5 flex items-center justify-between gap-3 text-xs ${
+                        r.isValid && r.isCaptured
+                          ? 'hover:bg-[#FDFCF4] text-[#4A4C5C]'
+                          : 'bg-[#FDE8E8]/40 text-[#6B6E80] opacity-80'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-6 text-[10px] font-mono text-[#8C8F9E]">#{r.originalRowIndex}</span>
 
-                      {/* Name & Contact */}
-                      <div className="min-w-0">
-                        <div className="font-bold text-white truncate flex items-center gap-2">
-                          <span>{r.fullName || <span className="text-rose-400 italic">Missing Name</span>}</span>
-                          <span className="text-[10px] text-slate-400 font-normal">
-                            ({r.itemQuantity} {r.itemQuantity === 1 ? 'PAX' : 'PAX'})
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-400 truncate">
-                          {r.email} • {r.phone || 'No phone'}
+                        {/* Payment Status Tag */}
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 ${
+                            r.isCaptured
+                              ? 'bg-[#E6F4EE] text-[#1B5E44] border border-[#226F53]/25'
+                              : 'bg-[#FDE8E8] text-[#9B1C1C] border border-[#D61E26]/25 line-through'
+                          }`}
+                        >
+                          {r.paymentStatus || 'unknown'}
+                        </span>
+
+                        {/* Name & Contact */}
+                        <div className="min-w-0">
+                          <div className="font-bold text-[#1B1D2A] truncate flex items-center gap-2">
+                            <span>{r.fullName || <span className="text-[#D61E26] italic">Missing Name</span>}</span>
+                            <span className="text-[10px] text-[#6B6E80] font-normal">
+                              ({r.itemQuantity} PAX)
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[#6B6E80] truncate">
+                            {r.email} · {r.phone || 'No phone'}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    {/* Action Status */}
-                    <div className="text-right shrink-0">
-                      {r.isValid && r.isCaptured ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Will Import</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-rose-400">
-                          <AlertCircle className="w-3 h-3" />
-                          <span>{r.skipReason || 'Ignored'}</span>
-                        </span>
-                      )}
+                      {/* Action Status */}
+                      <div className="text-right shrink-0">
+                        {r.isValid && r.isCaptured ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#226F53]">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Will Import</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#D61E26]">
+                            <AlertCircle className="w-3 h-3" />
+                            <span>{r.skipReason || 'Ignored'}</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </SmoothAccordion>
 
         {/* Import Feedback */}
-        {importResult && (
-          <div
-            className={`p-4 rounded-xl text-xs space-y-2 ${
-              importResult.importedCount > 0
-                ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
-                : 'bg-rose-500/15 border border-rose-500/30 text-rose-300'
-            }`}
-          >
-            <div className="flex items-center gap-2 font-bold text-sm">
-              {importResult.importedCount > 0 ? (
-                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-              ) : (
-                <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
-              )}
-              <span>
-                {importResult.importedCount > 0
-                  ? `Successfully imported ${importResult.importedCount} attendee bookings! Passes with QR codes emailed automatically.`
-                  : 'Import completed with 0 new bookings.'}
-              </span>
-            </div>
-            {importResult.importedCount > 0 && (
-              <div className="p-2.5 rounded-lg bg-[#081226] border border-emerald-500/20 text-emerald-300 flex items-center gap-2 text-xs">
-                <Mail className="w-4 h-4 text-emerald-400 shrink-0" />
+        <PopBanner show={Boolean(importResult)}>
+          {importResult && (
+            <div
+              className={`p-4 rounded-2xl text-xs space-y-2 tabular-nums ${
+                importResult.importedCount > 0
+                  ? 'bg-[#E6F4EE] border border-[#226F53]/25 text-[#1B1D2A]'
+                  : 'bg-[#FDE8E8] border border-[#D61E26]/25 text-[#9B1C1C]'
+              }`}
+            >
+              <div className="flex items-center gap-2 font-bold text-sm">
+                {importResult.importedCount > 0 ? (
+                  <CheckCircle2 className="w-5 h-5 text-[#226F53] shrink-0" />
+                ) : (
+                  <AlertCircle className="w-5 h-5 text-[#D61E26] shrink-0" />
+                )}
                 <span>
-                  Official confirmation emails containing personal ticket passes and check-in QR codes have been automatically dispatched to all {importResult.importedCount} attendees.
+                  {importResult.importedCount > 0
+                    ? `Imported ${importResult.importedCount} bookings. Passes with QR codes emailed.`
+                    : 'Import completed with 0 new bookings.'}
                 </span>
               </div>
-            )}
-            {importResult.skippedCount !== undefined && importResult.skippedCount > 0 && (
-              <p className="text-slate-300 text-[11px]">
-                ℹ️ Skipped {importResult.skippedCount} row(s) where payment status was not &apos;captured&apos; or required fields were missing.
-              </p>
-            )}
-            {importResult.errors && importResult.errors.length > 0 && (
-              <div className="max-h-28 overflow-y-auto space-y-0.5 text-[11px] text-slate-300 border-t border-slate-700/50 pt-1.5">
-                {importResult.errors.map((err, i) => (
-                  <p key={i}>• {err}</p>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+              {importResult.importedCount > 0 && (
+                <div className="p-2.5 rounded-xl bg-white border border-[#226F53]/20 text-[#1B5E44] flex items-center gap-2 text-xs font-medium">
+                  <Mail className="w-4 h-4 shrink-0" />
+                  <span>
+                    Confirmation emails with ticket passes and check-in QR codes have been sent to {importResult.importedCount} attendees.
+                  </span>
+                </div>
+              )}
+              {importResult.skippedCount !== undefined && importResult.skippedCount > 0 && (
+                <p className="text-[#4A4C5C] text-[11px] flex items-center gap-1.5">
+                  <Info className="w-3.5 h-3.5 text-[#6B6E80] shrink-0" />
+                  <span>
+                    Skipped {importResult.skippedCount} row(s) where payment status was not &apos;captured&apos; or required fields were missing.
+                  </span>
+                </p>
+              )}
+              {importResult.errors && importResult.errors.length > 0 && (
+                <div className="max-h-28 overflow-y-auto space-y-0.5 text-[11px] text-[#4A4C5C] border-t border-[#1B1D2A]/10 pt-1.5">
+                  {importResult.errors.map((err, i) => (
+                    <p key={i}>· {err}</p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </PopBanner>
 
-        <button
+        <motion.button
           id="btn-process-import"
+          whileHover={{ y: -2, scale: 1.02 }}
+          whileTap={{ scale: 0.96 }}
+          transition={SPRING_PLAYFUL}
           onClick={handleProcessImport}
           disabled={!previewData || previewData.capturedCount === 0}
-          className="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-[#4AB4A4] to-[#20B2AA] hover:opacity-95 disabled:opacity-40 text-[#0A1128] font-bold text-xs shadow-lg shadow-[#4AB4A4]/20 transition-all flex items-center justify-center gap-2"
+          className="btn-tactile-green w-full sm:w-auto px-6 py-3 text-xs disabled:opacity-40 flex items-center justify-center gap-2 tabular-nums cursor-pointer"
         >
           <FileCheck className="w-4 h-4" />
           <span>
@@ -472,40 +498,69 @@ export const AdminImportExport: React.FC<AdminImportExportProps> = ({ initialEve
               ? `Import ${previewData.capturedCount} Captured Registrations to Event`
               : 'Import Captured Registrations'}
           </span>
-        </button>
+        </motion.button>
       </div>
 
       {/* 1-Click Exporters Grid */}
       <div>
-        <h3 className="text-base font-bold text-white mb-3">1-Click CSV Exporters</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <button
-            onClick={exportAttendanceSheet}
-            className="p-4 rounded-xl bg-[#161822] border border-slate-800 hover:border-purple-500/40 text-left transition-all group"
-          >
-            <Calendar className="w-5 h-5 text-purple-400 mb-2 group-hover:scale-110 transition-transform" />
-            <div className="text-sm font-bold text-white">Event Attendance Sheet</div>
-            <div className="text-xs text-slate-400 mt-0.5">Current event check-ins (.csv)</div>
-          </button>
+        <h3 className="text-base font-heading font-extrabold text-[#1B1D2A] mb-3">Export Data</h3>
+        <StaggerContainer className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <StaggerItem>
+            <motion.button
+              whileHover={{ y: -4, scale: 1.02 }}
+              whileTap={{ scale: 0.96 }}
+              transition={SPRING_PLAYFUL}
+              onClick={exportAttendanceSheet}
+              className="group w-full h-full p-5 card-cushion card-interactive hover:border-[#226F53]/40 text-left cursor-pointer"
+            >
+              <Calendar className="w-5 h-5 text-[#226F53] mb-2.5 transition-transform duration-200 group-hover:scale-115 group-hover:-rotate-8" />
+              <div className="text-sm font-heading font-bold text-[#1B1D2A]">Event Attendance Sheet</div>
+              <div className="text-xs text-[#6B6E80] mt-0.5">Current event check-ins (.csv)</div>
+            </motion.button>
+          </StaggerItem>
 
-          <button
-            onClick={exportParticipantsCRM}
-            className="p-4 rounded-xl bg-[#161822] border border-slate-800 hover:border-cyan-500/40 text-left transition-all group"
-          >
-            <Users className="w-5 h-5 text-cyan-400 mb-2 group-hover:scale-110 transition-transform" />
-            <div className="text-sm font-bold text-white">Full Customer CRM</div>
-            <div className="text-xs text-slate-400 mt-0.5">All Pune Shufflers (.csv)</div>
-          </button>
+          <StaggerItem>
+            <motion.button
+              whileHover={{ y: -4, scale: 1.02 }}
+              whileTap={{ scale: 0.96 }}
+              transition={SPRING_PLAYFUL}
+              onClick={exportParticipantsCRM}
+              className="group w-full h-full p-5 card-cushion card-interactive hover:border-[#E85D1A]/40 text-left cursor-pointer"
+            >
+              <Users className="w-5 h-5 text-[#E85D1A] mb-2.5 transition-transform duration-200 group-hover:scale-115 group-hover:-rotate-8" />
+              <div className="text-sm font-heading font-bold text-[#1B1D2A]">Participants List</div>
+              <div className="text-xs text-[#6B6E80] mt-0.5">All Pune members (.csv)</div>
+            </motion.button>
+          </StaggerItem>
 
-          <button
-            onClick={exportGamesCatalog}
-            className="p-4 rounded-xl bg-[#161822] border border-slate-800 hover:border-amber-500/40 text-left transition-all group"
-          >
-            <Dices className="w-5 h-5 text-amber-400 mb-2 group-hover:scale-110 transition-transform" />
-            <div className="text-sm font-bold text-white">Board Game Catalog</div>
-            <div className="text-xs text-slate-400 mt-0.5">Library collection (.csv)</div>
-          </button>
-        </div>
+          <StaggerItem>
+            <motion.button
+              whileHover={{ y: -4, scale: 1.02 }}
+              whileTap={{ scale: 0.96 }}
+              transition={SPRING_PLAYFUL}
+              onClick={exportGamesCatalog}
+              className="group w-full h-full p-5 card-cushion card-interactive hover:border-[#945D06]/40 text-left cursor-pointer"
+            >
+              <Dices className="w-5 h-5 text-[#945D06] mb-2.5 transition-transform duration-200 group-hover:scale-115 group-hover:rotate-12" />
+              <div className="text-sm font-heading font-bold text-[#1B1D2A]">Board Game Catalog</div>
+              <div className="text-xs text-[#6B6E80] mt-0.5">Library collection (.csv)</div>
+            </motion.button>
+          </StaggerItem>
+
+          <StaggerItem>
+            <motion.button
+              whileHover={{ y: -4, scale: 1.02 }}
+              whileTap={{ scale: 0.96 }}
+              transition={SPRING_PLAYFUL}
+              onClick={downloadDatabaseDirectoryExcel}
+              className="group w-full h-full p-5 card-cushion card-interactive hover:border-[#182A5C]/40 text-left cursor-pointer"
+            >
+              <Database className="w-5 h-5 text-[#182A5C] mb-2.5 transition-transform duration-200 group-hover:scale-115 group-hover:-rotate-8" />
+              <div className="text-sm font-heading font-bold text-[#1B1D2A]">Database Directory</div>
+              <div className="text-xs text-[#6B6E80] mt-0.5">All tables &amp; usage (.xlsx)</div>
+            </motion.button>
+          </StaggerItem>
+        </StaggerContainer>
       </div>
     </div>
   );

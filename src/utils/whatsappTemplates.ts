@@ -99,7 +99,7 @@ Just a friendly reminder for everyone registered for *Social Shuffle #{number}* 
 2. Have your digital QR pass ready on your phone (from email or dashboard).
 3. First-timer? Our hosts start game walk-throughs at 4:15 PM sharp!
 
-Need help finding the venue? Host Aman & Parimal are available on WhatsApp. See you all tomorrow! 🥳`
+Need help finding the venue? Hosts Parimal & Diksha are available on WhatsApp. See you all tomorrow! 🥳`
   },
   {
     id: 'game_roster',

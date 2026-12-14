@@ -1,32 +1,19 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Calendar,
   MapPin,
-  Clock,
   ArrowRight,
   Dices,
-  Sparkles,
-  Award,
-  Users,
-  MessageSquare,
-  AlertTriangle,
-  HeartHandshake,
-  CheckCircle2,
-  UserPlus,
-  LogIn,
-  ShieldCheck,
-  Flame,
-  Coffee,
-  Ticket
+  CheckCircle2
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ParticipantTab } from './ParticipantNav';
-import { SocialShuffleIcon } from '../SocialShuffleLogo';
 import { WeekendPhotoCarousel } from './WeekendPhotoCarousel';
 import { MeetFoundersSection } from './MeetFoundersSection';
 import { ParticipantFaqSection } from './ParticipantFaqSection';
 import { GuestRegistrationPromptModal } from '../auth/GuestRegistrationPromptModal';
 import { ShuffleEvent } from '../../types';
+import { TactileReveal, StaggerContainer, StaggerItem } from '../common/MotionPrimitives';
 
 interface ParticipantHomeProps {
   onNavigateTab: (tab: ParticipantTab) => void;
@@ -40,10 +27,8 @@ export const ParticipantHome: React.FC<ParticipantHomeProps> = ({
   const {
     currentParticipant,
     events,
-    games,
     registrations,
     isAuthenticated,
-    isGuest,
     openAuthModal,
     communityStats
   } = useApp();
@@ -51,7 +36,6 @@ export const ParticipantHome: React.FC<ParticipantHomeProps> = ({
   const [promptEvent, setPromptEvent] = useState<ShuffleEvent | null>(null);
   const [showPromptModal, setShowPromptModal] = useState<boolean>(false);
 
-  // Find next upcoming event (strictly upcoming, completed events removed)
   const nextEvent = events.find(e => e.status === 'upcoming');
 
   const nextEventRegsCount = registrations
@@ -59,7 +43,6 @@ export const ParticipantHome: React.FC<ParticipantHomeProps> = ({
     .reduce((acc, r) => acc + (r.paxCount || 1), 0);
   const spotsRemaining = Math.max(0, (nextEvent?.capacity || 30) - nextEventRegsCount);
 
-  // Check if current participant is registered for nextEvent
   const isRegisteredForNext =
     isAuthenticated &&
     registrations.some(
@@ -69,8 +52,15 @@ export const ParticipantHome: React.FC<ParticipantHomeProps> = ({
         r.attendanceStatus !== 'Cancelled'
     );
 
-  // Compute game progress metrics (for authenticated participant level display)
-  const gamesPlayedCount = currentParticipant?.gamesPlayedIds?.length || 0;
+  const gamesPlayedCount = useMemo(() => {
+    const libIds = new Set(currentParticipant?.gamesPlayedIds || []);
+    const outsideNames = new Set(
+      (currentParticipant?.conqueredGames || [])
+        .filter(e => e.source === 'outside' && !e.libraryGameId)
+        .map(e => e.name.trim().toLowerCase())
+    );
+    return libIds.size + outsideNames.size;
+  }, [currentParticipant]);
 
   const handleBookEventClick = (event: ShuffleEvent) => {
     if (!isAuthenticated) {
@@ -82,201 +72,205 @@ export const ParticipantHome: React.FC<ParticipantHomeProps> = ({
   };
 
   return (
-    <div className="space-y-8 pb-20 md:pb-12">
+    <div className="space-y-14 pb-20 md:pb-12">
       {/* 1. TOP HEADER / HERO (Guest vs Authenticated) */}
       {!isAuthenticated ? (
-        /* OUTSIDE GUEST USER HERO: Warm, Friendly & Deeply Professional */
-        <div className="relative overflow-hidden rounded-3xl bg-[#151E4D] border border-[#283677] p-6 sm:p-9 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-8">
-          <div className="relative z-10 max-w-2xl space-y-4">
-            <div className="flex items-center gap-2 text-xs font-semibold flex-wrap">
-              <span className="text-[#FF751F] font-heading font-bold uppercase tracking-wider">
-                Pune's Premier Board Game Meetup
-              </span>
-              <span className="text-[#64748B]" aria-hidden="true">·</span>
-              <span className="text-[#4AB4A4]">
-                {communityStats?.heroSchedule || 'Every Sunday 3 PM – 8 PM'}
-              </span>
-            </div>
+        <div className="pb-10 pt-3 border-b border-[#1B1D2A]/12 flex flex-col lg:flex-row lg:items-center justify-between gap-10">
+          <div className="max-w-2xl space-y-5">
+            <TactileReveal immediate y={8} delay={0}>
+              <div className="flex items-center gap-2.5 text-xs font-bold flex-wrap text-[#4A4C5C]">
+                <span className="text-[#E85D1A]">Pune Board Game Meetups</span>
+                <span aria-hidden="true">·</span>
+                <span>{communityStats?.heroSchedule || 'Every Sunday, 3 PM – 8 PM'}</span>
+              </div>
+            </TactileReveal>
 
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight leading-tight font-heading">
-              {communityStats?.heroHeadline || 'Unplug, Roll Dice & Make Real Friends in Pune'}
-            </h1>
+            <TactileReveal immediate y={12} delay={0.04}>
+              <h1 className="text-4xl sm:text-5xl lg:text-[3.35rem] font-extrabold text-[#1B1D2A] tracking-tight leading-[1.06] font-heading">
+                {communityStats?.heroHeadline || "Pune's Coolest Board Game Meetups"}
+              </h1>
+            </TactileReveal>
 
-            <p className="text-sm sm:text-base text-[#CBD5E1] leading-relaxed max-w-2xl">
-              {communityStats?.heroDescription || 'Social Shuffle brings together over 2,400+ board gamers across Koregaon Park, Baner, and Kalyani Nagar. Never played modern tabletop games before? Friendly community hosts explain every rule step-by-step!'}
-            </p>
-
-            {/* Social Proof Real Community Metrics from Database */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-2">
-              {communityStats?.metricCards && communityStats.metricCards.length > 0 ? (
-                communityStats.metricCards.map((card) => (
-                  <div key={card.id} className="p-3.5 rounded-xl bg-[#1A255C] border border-[#283677] transition-all hover:border-[#FF751F]/40">
-                    <div
-                      className="text-2xl font-black font-heading tabular-nums"
-                      style={{ color: card.color || '#FFFFFF' }}
-                    >
-                      {card.value}
-                    </div>
-                    <div className="text-xs text-[#94A3B8] font-medium mt-0.5">{card.label}</div>
-                  </div>
-                ))
-              ) : (
-                <>
-                  <div className="p-3.5 rounded-xl bg-[#1A255C] border border-[#283677]">
-                    <div className="text-2xl font-black text-white font-heading tabular-nums">
-                      {communityStats?.membersCount || '2,400+'}
-                    </div>
-                    <div className="text-xs text-[#94A3B8] font-medium mt-0.5">Pune Shufflers</div>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-[#1A255C] border border-[#283677]">
-                    <div className="text-2xl font-black text-[#4AB4A4] font-heading tabular-nums">
-                      {communityStats?.gamesTaught || '120+'}
-                    </div>
-                    <div className="text-xs text-[#94A3B8] font-medium mt-0.5">Games Taught</div>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-[#1A255C] border border-[#283677]">
-                    <div className="text-2xl font-black text-[#FFD230] font-heading tabular-nums">
-                      {communityStats?.soloPercentage || '60%'}
-                    </div>
-                    <div className="text-xs text-[#94A3B8] font-medium mt-0.5">Come Solo</div>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-[#1A255C] border border-[#283677]">
-                    <div className="text-2xl font-black text-[#FF751F] font-heading tabular-nums">
-                      {communityStats?.eventsHosted || '34'}
-                    </div>
-                    <div className="text-xs text-[#94A3B8] font-medium mt-0.5">
-                      {communityStats?.eventsHostedLabel || 'Sold-out Editions'}
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
+            <TactileReveal immediate y={10} delay={0.08}>
+              <p className="text-base sm:text-[1.0625rem] text-[#4A4C5C] leading-relaxed max-w-xl">
+                {communityStats?.heroDescription ||
+                  'Every Sunday, tables fill up across Koregaon Park, Baner, and Kalyani Nagar. Never played modern board games before? Table hosts walk you through the rules before the first turn.'}
+              </p>
+            </TactileReveal>
 
             {/* CTAs */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
-              <button
-                id="hero-btn-register"
-                onClick={() => openAuthModal('register')}
-                className="px-6 py-3.5 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2 group active:scale-95"
-              >
-                <UserPlus className="w-4 h-4" />
-                <span>Join Community (Register Free)</span>
-                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-              </button>
+            <TactileReveal immediate y={10} delay={0.12}>
+              <div className="flex flex-wrap items-center gap-3.5 pt-2">
+                <button
+                  id="hero-btn-register"
+                  onClick={() => openAuthModal('register')}
+                  className="btn-tactile-orange px-7 py-3.5 font-heading font-extrabold text-sm cursor-pointer whitespace-nowrap"
+                >
+                  Join Community
+                </button>
 
-              <button
-                id="hero-btn-explore-events"
-                onClick={() => onNavigateTab('events')}
-                className="px-5 py-3.5 rounded-xl bg-[#1A255C] hover:bg-[#202D6E] border border-[#283677] text-[#F8FAFC] font-semibold text-xs sm:text-sm transition-colors text-center"
-              >
-                Browse Upcoming Meetups
-              </button>
+                <button
+                  id="hero-btn-explore-events"
+                  onClick={() => onNavigateTab('events')}
+                  className="btn-tactile-cream px-6 py-3.5 font-bold text-sm cursor-pointer whitespace-nowrap"
+                >
+                  Browse Upcoming Meetups
+                </button>
 
-              <button
-                id="hero-btn-signin"
-                onClick={() => openAuthModal('login')}
-                className="px-4 py-3.5 text-xs text-[#94A3B8] hover:text-[#F8FAFC] font-medium transition-colors flex items-center justify-center gap-1.5"
-              >
-                <LogIn className="w-3.5 h-3.5 text-[#FF751F]" />
-                <span>Existing Member? Sign In</span>
-              </button>
-            </div>
+                <button
+                  id="hero-btn-signin"
+                  onClick={() => openAuthModal('login')}
+                  className="link-wavy px-2 py-2 text-sm text-[#182A5C] font-bold cursor-pointer whitespace-nowrap"
+                >
+                  Sign in
+                </button>
+              </div>
+            </TactileReveal>
+
+            {/* Social Proof Metrics Strip */}
+            <StaggerContainer delayChildren={0.14} staggerDelay={0.055} className="grid grid-cols-2 sm:grid-cols-4 gap-6 pt-7 border-t border-[#1B1D2A]/12">
+              {communityStats?.metricCards && communityStats.metricCards.length > 0 ? (
+                communityStats.metricCards.map((card, idx) => {
+                  const fallbackColors = ['#182A5C', '#226F53', '#B87409', '#E85D1A'];
+                  const safeColor =
+                    card.color && card.color.toUpperCase() !== '#F8FAFC' && card.color.toUpperCase() !== '#FFFFFF' && card.color.toUpperCase() !== '#FFD230'
+                      ? card.color
+                      : fallbackColors[idx % fallbackColors.length];
+                  return (
+                    <StaggerItem key={card.id}>
+                      <div
+                        className="text-2xl sm:text-3xl font-extrabold font-heading tabular-nums"
+                        style={{ color: safeColor }}
+                      >
+                        {card.value}
+                      </div>
+                      <div className="text-xs font-medium text-[#4A4C5C] mt-0.5">{card.label}</div>
+                    </StaggerItem>
+                  );
+                })
+              ) : (
+                <>
+                  <StaggerItem>
+                    <div className="text-2xl sm:text-3xl font-extrabold text-[#182A5C] font-heading tabular-nums">
+                      {communityStats?.membersCount || '2,400+'}
+                    </div>
+                    <div className="text-xs font-medium text-[#4A4C5C] mt-0.5">Pune members</div>
+                  </StaggerItem>
+                  <StaggerItem>
+                    <div className="text-2xl sm:text-3xl font-extrabold text-[#226F53] font-heading tabular-nums">
+                      {communityStats?.gamesTaught || '120+'}
+                    </div>
+                    <div className="text-xs font-medium text-[#4A4C5C] mt-0.5">Games in rotation</div>
+                  </StaggerItem>
+                  <StaggerItem>
+                    <div className="text-2xl sm:text-3xl font-extrabold text-[#B87409] font-heading tabular-nums">
+                      {communityStats?.soloPercentage || '60%'}
+                    </div>
+                    <div className="text-xs font-medium text-[#4A4C5C] mt-0.5">Join solo</div>
+                  </StaggerItem>
+                  <StaggerItem>
+                    <div className="text-2xl sm:text-3xl font-extrabold text-[#E85D1A] font-heading tabular-nums">
+                      {communityStats?.eventsHosted || '34'}
+                    </div>
+                    <div className="text-xs font-medium text-[#4A4C5C] mt-0.5">
+                      {communityStats?.eventsHostedLabel || 'Editions hosted'}
+                    </div>
+                  </StaggerItem>
+                </>
+              )}
+            </StaggerContainer>
           </div>
 
-          {/* Official Logo Display on Hero */}
-          <div className="hidden lg:flex flex-col items-center justify-center shrink-0 p-3">
-            <div className="w-52 h-52 rounded-3xl bg-[#10173E] border-2 border-[#283677] shadow-2xl p-3 flex items-center justify-center group hover:border-[#FF751F]/60 transition-all hover:scale-105 duration-300">
-              <img
-                src="/assets/aistudio/Logo_-_Social_Shuffle__1__229a3c4a.png"
-                alt="Social Shuffle Logo"
-                className="w-full h-full object-contain rounded-2xl"
-              />
+          {/* Tabletop Emblem Box Card */}
+          <TactileReveal immediate y={16} delay={0.1} className="hidden lg:flex items-center justify-center shrink-0">
+            <div className="animate-float-gentle">
+              <div className="w-60 h-60 rounded-[30px] bg-[#0E153A] p-4 shadow-[0_18px_36px_-14px_rgba(12,23,64,0.38),0_6px_0_#0C1740] border-4 border-[#F7F1E3] flex items-center justify-center rotate-2 hover:rotate-0 hover:scale-[1.04] transition-transform duration-300 ease-out">
+                <img
+                  src="/assets/aistudio/Logo_-_Social_Shuffle__1__229a3c4a.png"
+                  alt="Social Shuffle Pune"
+                  className="w-full h-full object-contain rounded-[20px]"
+                />
+              </div>
             </div>
-            <span className="text-[11px] font-heading font-bold text-[#FFD230] uppercase tracking-wider mt-3">
-              Pune Board Game Tribe
-            </span>
-          </div>
+          </TactileReveal>
         </div>
       ) : (
         /* AUTHENTICATED PARTICIPANT GREETING */
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#151E4D] p-5 rounded-2xl border border-[#283677] shadow-sm">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-[#FF751F] flex items-center justify-center text-white font-extrabold text-2xl font-heading shadow-sm">
-              {currentParticipant?.name?.[0] || 'S'}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight font-heading">
-                  Hey, {currentParticipant?.name?.split(' ')[0] || 'Shuffler'}! 👋
-                </h1>
-                <span className="text-xs font-semibold text-[#4AB4A4]">
-                  · {currentParticipant?.area || 'Pune'} Shuffler
-                </span>
+        <TactileReveal immediate y={10}>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[#1B1D2A]/12">
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-full bg-[#182A5C] flex items-center justify-center text-[#F8D987] font-extrabold text-lg font-heading shrink-0 shadow-[0_3px_0_#0C1740] transition-transform duration-200 hover:-rotate-6 hover:scale-105">
+                {currentParticipant?.name?.[0] || 'S'}
               </div>
-              <p className="text-sm text-[#94A3B8] mt-0.5">
-                Welcome back to your Pune board game haven. Ready to roll?
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 self-start sm:self-center">
-            <div className="px-3.5 py-2 rounded-xl bg-[#1A255C] border border-[#283677] text-right flex items-center gap-2.5">
-              <SocialShuffleIcon size={24} />
               <div>
-                <span className="text-[10px] text-[#94A3B8] uppercase tracking-wider block font-bold font-heading">
-                  Community Standing
-                </span>
-                <span className="text-xs font-bold text-[#FFD230]">
-                  {gamesPlayedCount >= 20
-                    ? 'Board Game Master'
-                    : gamesPlayedCount >= 10
-                    ? 'Table Veteran'
-                    : 'Rising Shuffler'}
-                </span>
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B1D2A] tracking-tight font-heading">
+                  Welcome back, {currentParticipant?.name?.split(' ')[0] || 'Shuffler'}
+                </h1>
+                <p className="text-xs sm:text-sm text-[#4A4C5C] mt-0.5">
+                  {currentParticipant?.area || 'Pune'} ·{' '}
+                  <span className="text-[#182A5C] font-bold">
+                    {gamesPlayedCount >= 20
+                      ? 'Board Game Master'
+                      : gamesPlayedCount >= 10
+                      ? 'Table Veteran'
+                      : 'Rising Shuffler'}
+                  </span>
+                </p>
               </div>
             </div>
+
+            <button
+              id="action-my-profile"
+              onClick={() => onNavigateTab('profile')}
+              className="btn-tactile-cream self-start sm:self-center px-5 py-2.5 text-xs font-heading font-extrabold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+            >
+              <Dices className="w-4 h-4 text-[#E85D1A]" />
+              <span>Gaming Passport</span>
+            </button>
           </div>
-        </div>
+        </TactileReveal>
       )}
 
-      {/* 2. NEXT UPCOMING EVENT SHOWCASE */}
+      {/* 2. NEXT UPCOMING EVENT SHOWCASE (High-contrast Royal Navy Tabletop Spotlight) */}
       {nextEvent && (
-        <div className="relative overflow-hidden rounded-2xl bg-[#151E4D] border border-[#283677] p-5 sm:p-6 shadow-sm">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
-            <div className="space-y-3 max-w-2xl">
-              <div className="flex items-center gap-2 flex-wrap text-xs">
-                <span className="font-bold text-[#FFD230] flex items-center gap-1.5 font-heading">
-                  <Sparkles className="w-3.5 h-3.5 text-[#FFD230]" />
-                  Next Social Shuffle #{nextEvent.number}
-                </span>
-                <span className="text-[#57534E]" aria-hidden="true">·</span>
-                <span className="text-[#9440DD] font-semibold">
+        <TactileReveal immediate y={14} delay={0.14}>
+          <div className="rounded-[26px] bg-[#182A5C] text-[#FDFCF4] p-6 sm:p-8 shadow-[0_20px_38px_-18px_rgba(12,23,64,0.52),0_5px_0_#0C1740] transition-transform duration-200 hover:-translate-y-0.5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div className="space-y-3 max-w-2xl">
+                <div className="flex items-center gap-2 flex-wrap text-xs">
+                  <span className="font-extrabold text-[#F8D987] font-heading tabular-nums">
+                    Next meetup · #{nextEvent.number}
+                  </span>
+                <span className="text-[#94A3B8]" aria-hidden="true">·</span>
+                <span className="text-[#E2E8F0] font-semibold">
                   {nextEvent.category}
                 </span>
                 {spotsRemaining <= 5 && (
                   <>
-                    <span className="text-[#57534E]" aria-hidden="true">·</span>
-                    <span className="text-[#FF7A59] font-medium">Only {spotsRemaining} seats left</span>
+                    <span className="text-[#94A3B8]" aria-hidden="true">·</span>
+                    <span className="text-[#FDE4CF] font-bold tabular-nums">
+                      {spotsRemaining} seats left
+                    </span>
                   </>
                 )}
               </div>
 
               <div>
-                <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight font-heading">
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#FDFCF4] tracking-tight font-heading leading-tight">
                   {nextEvent.title}
                 </h2>
-                <p className="text-sm text-[#94A3B8] mt-1 line-clamp-2 leading-relaxed">
+                <p className="text-sm sm:text-[15px] text-[#DCE3F2] mt-2 line-clamp-2 leading-relaxed">
                   {nextEvent.description}
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-[#CBD5E1] pt-1">
-                <div className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-[#FF751F] shrink-0" />
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs sm:text-sm text-[#DCE3F2] pt-1">
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-[#F8D987] shrink-0" />
                   <span>{nextEvent.time}</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <MapPin className="w-4 h-4 text-[#4AB4A4] shrink-0" />
+                <div className="flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-[#F8D987] shrink-0" />
                   <span className="truncate">
                     {nextEvent.venue}, {nextEvent.area}
                   </span>
@@ -290,22 +284,20 @@ export const ParticipantHome: React.FC<ParticipantHomeProps> = ({
                 <button
                   id="btn-register-participant-first-next"
                   onClick={() => openAuthModal('register', nextEvent.id)}
-                  className="px-6 py-3 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-bold text-xs sm:text-sm shadow-sm transition-all flex items-center justify-center gap-2 group active:scale-95"
+                  className="btn-tactile-orange px-6 py-3 font-heading font-extrabold text-sm cursor-pointer whitespace-nowrap"
                 >
-                  <UserPlus className="w-4 h-4" />
-                  <span>Join Our Community</span>
-                  <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                  Reserve a Seat
                 </button>
               ) : isRegisteredForNext ? (
-                <div className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4AB4A4]/15 border border-[#4AB4A4]/30 text-[#4AB4A4] text-sm font-bold">
-                  <CheckCircle2 className="w-4 h-4 text-[#4AB4A4]" />
-                  <span>You're Registered</span>
+                <div className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#226F53] text-[#FDFCF4] text-sm font-bold shadow-[0_3px_0_#144734]">
+                  <CheckCircle2 className="w-4 h-4 text-[#F8D987]" />
+                  <span>Registered</span>
                 </div>
               ) : (
                 <button
                   id="btn-register-next-event"
                   onClick={() => handleBookEventClick(nextEvent)}
-                  className="px-6 py-3 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2"
+                  className="btn-tactile-orange px-6 py-3 font-heading font-extrabold text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <span>Register Now</span>
                   <ArrowRight className="w-4 h-4" />
@@ -315,23 +307,25 @@ export const ParticipantHome: React.FC<ParticipantHomeProps> = ({
               <button
                 id="btn-view-event-details"
                 onClick={() => onNavigateTab('events')}
-                className="px-4 py-2 text-xs font-semibold text-[#94A3B8] hover:text-white hover:bg-[#1A255C] rounded-lg transition-colors text-center"
+                className="link-wavy px-2 py-1 text-xs font-bold text-[#F8D987] hover:text-white inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
               >
-                View All Events & Games →
+                <span>All meetups &amp; games</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
-        </div>
+          </div>
+        </TactileReveal>
       )}
 
-      {/* 4. PHOTO CAROUSEL: "SEE WHAT YOUR WEEKEND COULD LOOK LIKE" (SHOWN IN BOTH VIEWS) */}
+      {/* 4. PHOTO CAROUSEL */}
       <WeekendPhotoCarousel
         onExploreEvents={() => onNavigateTab('events')}
         onJoinClick={() => openAuthModal('register')}
         isAuthenticated={isAuthenticated}
       />
 
-      {/* 5. MEET THE FOUNDERS SECTION (PARIMAL & DIKSHA) */}
+      {/* 5. MEET THE FOUNDERS SECTION */}
       <MeetFoundersSection
         onRegisterClick={() => openAuthModal('register')}
         onExploreEvents={() => onNavigateTab('events')}
@@ -345,66 +339,6 @@ export const ParticipantHome: React.FC<ParticipantHomeProps> = ({
         isAuthenticated={isAuthenticated}
       />
 
-      {/* 7. MEMBER QUICK SHORTCUTS (ONLY FOR LOGGED-IN MEMBERS; REMOVED IN GUEST VIEW) */}
-      {isAuthenticated && (
-        <div>
-          <h3 className="text-base font-bold text-white tracking-tight mb-3 font-heading">
-            Quick Member Shortcuts
-          </h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            <button
-              id="action-upcoming-events"
-              onClick={() => onNavigateTab('events')}
-              className="p-4 rounded-xl bg-[#151E4D] border border-[#283677] hover:border-[#FF751F]/50 hover:bg-[#1A255C] transition-all text-left group"
-            >
-              <Calendar className="w-5 h-5 text-[#FF751F] mb-2 group-hover:scale-105 transition-transform" />
-              <div className="text-sm font-bold text-white font-heading">Upcoming Events</div>
-              <div className="text-xs text-[#94A3B8] mt-0.5">Meetups across Pune</div>
-            </button>
-
-            <button
-              id="action-my-profile"
-              onClick={() => onNavigateTab('profile')}
-              className="p-4 rounded-xl bg-[#151E4D] border border-[#283677] hover:border-[#4AB4A4]/50 hover:bg-[#1A255C] transition-all text-left group"
-            >
-              <Dices className="w-5 h-5 text-[#4AB4A4] mb-2 group-hover:scale-105 transition-transform" />
-              <div className="text-sm font-bold text-white font-heading">My Profile</div>
-              <div className="text-xs text-[#94A3B8] mt-0.5">Passport, badges & games</div>
-            </button>
-
-            <button
-              id="action-give-feedback"
-              onClick={() => onNavigateTab('community')}
-              className="p-4 rounded-xl bg-[#151E4D] border border-[#283677] hover:border-[#FFD230]/50 hover:bg-[#1A255C] transition-all text-left group"
-            >
-              <MessageSquare className="w-5 h-5 text-[#FFD230] mb-2 group-hover:scale-105 transition-transform" />
-              <div className="text-sm font-bold text-white font-heading">Community & FAQ</div>
-              <div className="text-xs text-[#94A3B8] mt-0.5">Venues, guidelines, info</div>
-            </button>
-
-            <button
-              id="action-volunteer"
-              onClick={() => onNavigateTab('community')}
-              className="p-4 rounded-xl bg-[#151E4D] border border-[#283677] hover:border-[#9440DD]/50 hover:bg-[#1A255C] transition-all text-left group"
-            >
-              <HeartHandshake className="w-5 h-5 text-[#9440DD] mb-2 group-hover:scale-105 transition-transform" />
-              <div className="text-sm font-bold text-white font-heading">Join as Volunteer</div>
-              <div className="text-xs text-[#94A3B8] mt-0.5">Help teach & host</div>
-            </button>
-
-            <button
-              id="action-report-issue"
-              onClick={() => onNavigateTab('community')}
-              className="p-4 rounded-xl bg-[#151E4D] border border-[#283677] hover:border-rose-500/50 hover:bg-[#1A255C] transition-all text-left group col-span-2 sm:col-span-1"
-            >
-              <AlertTriangle className="w-5 h-5 text-rose-400 mb-2 group-hover:scale-105 transition-transform" />
-              <div className="text-sm font-bold text-white font-heading">Report an Issue</div>
-              <div className="text-xs text-[#94A3B8] mt-0.5">Confidential & safe</div>
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Guest Registration Intercept Modal */}
       <GuestRegistrationPromptModal
         isOpen={showPromptModal}
@@ -415,3 +349,4 @@ export const ParticipantHome: React.FC<ParticipantHomeProps> = ({
     </div>
   );
 };
+

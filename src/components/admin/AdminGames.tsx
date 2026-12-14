@@ -3,17 +3,24 @@ import {
   Dices,
   Plus,
   Search,
-  Filter,
   Users,
   Clock,
   Edit2,
-  CheckCircle2,
-  XCircle,
   X,
-  Sparkles
+  ChevronDown,
+  Trash2
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { BoardGame, GameCategory, GameDifficulty } from '../../types';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { motion } from 'motion/react';
+import {
+  SPRING_PLAYFUL,
+  SPRING_POP,
+  EASE_SETTLE,
+  AdminModal,
+  SmoothAccordion
+} from '../common/MotionPrimitives';
 
 interface AdminGamesProps {
   showAddModalInitially?: boolean;
@@ -24,13 +31,27 @@ export const AdminGames: React.FC<AdminGamesProps> = ({
   showAddModalInitially = false,
   onCloseAddModalInitially
 }) => {
-  const { games, addGame, updateGame } = useApp();
+  const { games, addGame, updateGame, deleteGame } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [isAddModalOpen, setIsAddModalOpen] = useState(showAddModalInitially);
   const [isEditing, setIsEditing] = useState(false);
   const [editingGameId, setEditingGameId] = useState<string | null>(null);
+  const [isModalCollapsed, setIsModalCollapsed] = useState(false);
+  const [confirmDeleteGameId, setConfirmDeleteGameId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (isAddModalOpen) setIsModalCollapsed(false);
+  }, [isAddModalOpen]);
+
+  const closeGameModal = () => {
+    setIsAddModalOpen(false);
+    setIsModalCollapsed(false);
+    if (onCloseAddModalInitially) onCloseAddModalInitially();
+  };
+
+  useEscapeKey(isAddModalOpen, closeGameModal);
 
   // Form State
   const [name, setName] = useState('');
@@ -116,252 +137,306 @@ export const AdminGames: React.FC<AdminGamesProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#1B1D2A]/10">
         <div>
-          <h2 className="text-xl font-heading font-bold text-[#F8FAFC] tracking-tight">
-            Central Game Library ({games.length} Games)
+          <h2 className="text-2xl font-heading font-extrabold text-[#1B1D2A] tracking-tight tabular-nums">
+            Games Library ({games.length})
           </h2>
-          <p className="text-xs text-[#94A3B8] mt-0.5">
-            Manage titles brought to Pune Social Shuffle tables, categories, rules, and active rotation
+          <p className="text-xs text-[#6B6E80] mt-1">
+            Board games available for Social Shuffle meetups across Pune
           </p>
         </div>
 
-        <button
+        <motion.button
           id="btn-add-new-game"
+          whileHover={{ scale: 1.03, y: -1 }}
+          whileTap={{ scale: 0.96 }}
+          transition={SPRING_PLAYFUL}
           onClick={openAddModal}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-heading font-bold text-xs shadow-lg shadow-[#FF751F]/20 transition-all self-start sm:self-center"
+          className="btn-tactile-orange px-5 py-2.5 text-xs flex items-center gap-2 self-start sm:self-center cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>Add Board Game</span>
-        </button>
+        </motion.button>
       </div>
 
-      {/* Search & Category Pills */}
+      {/* Search & Category Tabs */}
       <div className="space-y-3">
         <div className="relative">
-          <Search className="w-4 h-4 absolute left-3 top-3 text-[#64748B]" />
+          <Search className="w-4 h-4 absolute left-3.5 top-3 text-[#8C8F9E]" />
           <input
             type="text"
-            placeholder="Search game library by title or keywords..."
+            placeholder="Search games by title or keywords..."
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            className="w-full bg-[#151E4D] border border-[#283677] rounded-xl pl-9 pr-3 py-2 text-xs text-[#F8FAFC] placeholder-[#64748B] focus:outline-none focus:border-[#FF751F]"
+            className="w-full bg-white border border-[#1B1D2A]/15 rounded-xl pl-10 pr-3.5 py-2.5 text-xs text-[#1B1D2A] placeholder:text-[#8C8F9E] focus:outline-none focus:border-[#182A5C]"
           />
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-          {categories.map(cat => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
-                selectedCategory === cat
-                  ? 'bg-[#FF751F] text-white shadow-sm'
-                  : 'bg-[#151E4D] border border-[#283677] text-[#94A3B8] hover:text-[#F8FAFC]'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
+          {categories.map(cat => {
+            const isActive = selectedCategory === cat;
+            return (
+              <motion.button
+                key={cat}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => setSelectedCategory(cat)}
+                className={`relative px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  isActive
+                    ? 'text-[#FDFCF4]'
+                    : 'bg-[#F7F1E3] border border-[#1B1D2A]/12 text-[#4A4C5C] hover:text-[#1B1D2A] hover:bg-[#EFE7D4]'
+                }`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="admin-games-category-pill"
+                    transition={SPRING_PLAYFUL}
+                    className="absolute inset-0 rounded-full bg-[#182A5C] shadow-[0_2px_0_#0C1740]"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{cat}</span>
+              </motion.button>
+            );
+          })}
         </div>
       </div>
 
       {/* Games Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {filteredGames.map(game => (
-          <div
+      <div key={selectedCategory} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {filteredGames.map((game, idx) => (
+          <motion.div
             key={game.id}
-            className={`p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3 shadow-lg ${
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            whileHover={game.active ? { y: -4, scale: 1.012 } : { y: -1 }}
+            transition={{
+              opacity: { duration: 0.22, delay: Math.min(idx * 0.025, 0.22), ease: EASE_SETTLE },
+              y: SPRING_POP,
+              scale: SPRING_POP
+            }}
+            className={`group p-5 card-cushion flex flex-col justify-between gap-3.5 ${
               game.active
-                ? 'bg-[#151E4D] border-[#283677] hover:border-[#FF751F]/50'
-                : 'bg-[#151E4D]/50 border-[#202B61] opacity-50'
+                ? 'hover:border-[#182A5C]/25'
+                : 'opacity-65 bg-[#F7F1E3]/70 transition-opacity duration-200'
             }`}
           >
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#1A255C] text-[#FFD230] border border-[#283677]">
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#F7F1E3] text-[#945D06] border border-[#1B1D2A]/8">
                   {game.category}
                 </span>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-2">
                   <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                    className={`text-[11px] font-bold ${
                       game.difficulty === 'Beginner'
-                        ? 'bg-[#4AB4A4]/15 text-[#4AB4A4]'
+                        ? 'text-[#226F53]'
                         : game.difficulty === 'Medium'
-                        ? 'bg-[#FFD230]/15 text-[#FFD230]'
-                        : 'bg-rose-500/15 text-rose-400'
+                        ? 'text-[#945D06]'
+                        : 'text-[#D61E26]'
                     }`}
                   >
                     {game.difficulty}
                   </span>
 
-                  <button
+                  <motion.button
+                    whileTap={{ scale: 0.9 }}
                     onClick={() => toggleGameStatus(game)}
                     title={game.active ? 'Active in meetups' : 'Inactive / In Storage'}
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
+                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full cursor-pointer transition-colors ${
                       game.active
-                        ? 'bg-[#4AB4A4]/15 text-[#4AB4A4] border border-[#4AB4A4]/30'
-                        : 'bg-[#1A255C] text-[#64748B] border border-[#283677]'
+                        ? 'bg-[#E6F4EE] text-[#1B5E44] border border-[#226F53]/25'
+                        : 'bg-[#F7F1E3] text-[#6B6E80] border border-[#1B1D2A]/12'
                     }`}
                   >
                     {game.active ? 'Active' : 'Inactive'}
-                  </button>
+                  </motion.button>
                 </div>
               </div>
 
-              <h4 className="text-base font-heading font-bold text-[#F8FAFC] tracking-tight">{game.name}</h4>
-              <p className="text-xs text-[#94A3B8] line-clamp-2 leading-relaxed">
+              <h4 className="text-base font-heading font-extrabold text-[#1B1D2A] tracking-tight">{game.name}</h4>
+              <p className="text-xs text-[#4A4C5C] line-clamp-2 leading-relaxed">
                 {game.description}
               </p>
 
-              <div className="flex items-center gap-4 text-xs text-[#94A3B8] pt-1">
-                <div className="flex items-center gap-1">
-                  <Users className="w-3.5 h-3.5 text-[#4AB4A4]" />
+              <div className="flex items-center gap-4 text-xs text-[#6B6E80] pt-0.5 tabular-nums font-medium">
+                <div className="flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-[#226F53]" />
                   <span>{game.players}</span>
                 </div>
-                <div className="flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-[#FFD230]" />
+                <div className="flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-[#E85D1A]" />
                   <span>{game.duration}</span>
                 </div>
               </div>
             </div>
 
-            <div className="pt-2 border-t border-[#202B61] flex items-center justify-between">
-              <span className="text-[10px] text-[#FF751F] font-semibold">
-                Library ID #{game.id}
-              </span>
-              <button
-                onClick={() => openEditModal(game)}
-                className="text-xs font-semibold text-[#94A3B8] hover:text-[#F8FAFC] flex items-center gap-1"
-              >
-                <Edit2 className="w-3.5 h-3.5" />
-                <span>Edit</span>
-              </button>
+            <div className="pt-2.5 border-t border-[#1B1D2A]/8 flex items-center justify-end gap-2">
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  onClick={() => openEditModal(game)}
+                  className="text-xs font-bold text-[#4A4C5C] hover:text-[#182A5C] flex items-center gap-1 transition-colors"
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                  <span>Edit</span>
+                </button>
+                {confirmDeleteGameId === game.id ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      deleteGame(game.id);
+                      setConfirmDeleteGameId(null);
+                    }}
+                    className="px-2.5 py-1 rounded-full bg-[#D61E26] hover:bg-[#B91C1C] text-white text-[10px] font-bold transition-colors"
+                  >
+                    Confirm
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteGameId(game.id)}
+                    title="Delete Game"
+                    className="text-xs text-[#8C8F9E] hover:text-[#D61E26] p-1.5 rounded-full hover:bg-[#FDE8E8] transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
+          </motion.div>
         ))}
       </div>
 
       {/* Add / Edit Game Modal */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#151E4D] border border-[#283677] rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[#202B61]">
-              <h3 className="text-base font-heading font-bold text-[#F8FAFC]">
-                {isEditing ? 'Edit Board Game' : 'Add Board Game to Library'}
-              </h3>
-              <button
-                onClick={() => {
-                  setIsAddModalOpen(false);
-                  if (onCloseAddModalInitially) onCloseAddModalInitially();
-                }}
-                className="text-[#94A3B8] hover:text-[#F8FAFC]"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-              <div>
-                <label className="block text-[#94A3B8] font-semibold mb-1">Game Title</label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={e => setName(e.target.value)}
-                  placeholder="e.g. Wingspan, Secret Hitler"
-                  className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-[#F8FAFC] focus:outline-none focus:border-[#FF751F]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[#94A3B8] font-semibold mb-1">Category</label>
-                  <select
-                    value={category}
-                    onChange={e => setCategory(e.target.value as GameCategory)}
-                    className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-[#F8FAFC] focus:outline-none focus:border-[#FF751F]"
-                  >
-                    <option value="Party">Party</option>
-                    <option value="Strategy">Strategy</option>
-                    <option value="Bluffing">Bluffing</option>
-                    <option value="Social Deduction">Social Deduction</option>
-                    <option value="Card Games">Card Games</option>
-                    <option value="Family">Family</option>
-                    <option value="Tournament">Tournament</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[#94A3B8] font-semibold mb-1">Difficulty</label>
-                  <select
-                    value={difficulty}
-                    onChange={e => setDifficulty(e.target.value as GameDifficulty)}
-                    className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-[#F8FAFC] focus:outline-none focus:border-[#FF751F]"
-                  >
-                    <option value="Beginner">Beginner</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Advanced">Advanced</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[#94A3B8] font-semibold mb-1">Player Count</label>
-                  <input
-                    type="text"
-                    required
-                    value={players}
-                    onChange={e => setPlayers(e.target.value)}
-                    placeholder="3-6 players"
-                    className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-[#F8FAFC] focus:outline-none focus:border-[#FF751F]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#94A3B8] font-semibold mb-1">Duration</label>
-                  <input
-                    type="text"
-                    required
-                    value={duration}
-                    onChange={e => setDuration(e.target.value)}
-                    placeholder="30-45 min"
-                    className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-[#F8FAFC] focus:outline-none focus:border-[#FF751F]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[#94A3B8] font-semibold mb-1">Description / Tagline</label>
-                <textarea
-                  rows={2}
-                  required
-                  value={description}
-                  onChange={e => setDescription(e.target.value)}
-                  placeholder="Quick rules summary or flavor text..."
-                  className="w-full bg-[#10173E] border border-[#283677] rounded-xl p-2.5 text-[#F8FAFC] focus:outline-none focus:border-[#FF751F]"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2 border-t border-[#202B61]">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="flex-1 py-2 rounded-xl border border-[#283677] text-[#94A3B8] font-semibold hover:bg-[#1A255C] hover:text-[#F8FAFC]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-heading font-bold shadow-md shadow-[#FF751F]/20"
-                >
-                  {isEditing ? 'Save Changes' : 'Add to Collection'}
-                </button>
-              </div>
-            </form>
+      <AdminModal
+        isOpen={isAddModalOpen}
+        onClose={closeGameModal}
+        panelClassName="bg-[#FDFCF4] border border-[#1B1D2A]/14 rounded-[26px] max-w-md w-full p-6 shadow-2xl space-y-4 cursor-default"
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-[#1B1D2A]/10">
+          <h3 className="text-base font-heading font-extrabold text-[#1B1D2A]">
+            {isEditing ? 'Edit Board Game' : 'Add Board Game to Library'}
+          </h3>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsModalCollapsed(prev => !prev)}
+              title={isModalCollapsed ? 'Expand modal' : 'Collapse modal'}
+              className="text-[#6B6E80] hover:text-[#1B1D2A] p-1.5 rounded-full hover:bg-[#F7F1E3] transition-colors cursor-pointer"
+            >
+              <ChevronDown className={`w-4 h-4 transition-transform duration-150 ${isModalCollapsed ? '' : 'rotate-180'}`} />
+            </button>
+            <button
+              type="button"
+              onClick={closeGameModal}
+              className="text-[#6B6E80] hover:text-[#1B1D2A] p-1.5 rounded-full hover:bg-[#F7F1E3] transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
         </div>
-      )}
+
+        <SmoothAccordion isOpen={!isModalCollapsed}>
+          <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
+                <div>
+                  <label className="block text-[#4A4C5C] font-bold mb-1.5">Game Title</label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={e => setName(e.target.value)}
+                    placeholder="e.g. Wingspan, Secret Hitler"
+                    className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] placeholder:text-[#8C8F9E] focus:outline-none focus:border-[#182A5C]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[#4A4C5C] font-bold mb-1.5">Category</label>
+                    <select
+                      value={category}
+                      onChange={e => setCategory(e.target.value as GameCategory)}
+                      className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] focus:outline-none focus:border-[#182A5C]"
+                    >
+                      <option value="Party">Party</option>
+                      <option value="Strategy">Strategy</option>
+                      <option value="Bluffing">Bluffing</option>
+                      <option value="Social Deduction">Social Deduction</option>
+                      <option value="Card Games">Card Games</option>
+                      <option value="Family">Family</option>
+                      <option value="Tournament">Tournament</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[#4A4C5C] font-bold mb-1.5">Difficulty</label>
+                    <select
+                      value={difficulty}
+                      onChange={e => setDifficulty(e.target.value as GameDifficulty)}
+                      className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] focus:outline-none focus:border-[#182A5C]"
+                    >
+                      <option value="Beginner">Beginner</option>
+                      <option value="Medium">Medium</option>
+                      <option value="Advanced">Advanced</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[#4A4C5C] font-bold mb-1.5">Player Count</label>
+                    <input
+                      type="text"
+                      required
+                      value={players}
+                      onChange={e => setPlayers(e.target.value)}
+                      placeholder="3-6 players"
+                      className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] placeholder:text-[#8C8F9E] focus:outline-none focus:border-[#182A5C]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#4A4C5C] font-bold mb-1.5">Duration</label>
+                    <input
+                      type="text"
+                      required
+                      value={duration}
+                      onChange={e => setDuration(e.target.value)}
+                      placeholder="30-45 min"
+                      className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] placeholder:text-[#8C8F9E] focus:outline-none focus:border-[#182A5C]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[#4A4C5C] font-bold mb-1.5">Description / Tagline</label>
+                  <textarea
+                    rows={2}
+                    required
+                    value={description}
+                    onChange={e => setDescription(e.target.value)}
+                    placeholder="Quick rules summary or flavor text..."
+                    className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl p-3 text-[#1B1D2A] placeholder:text-[#8C8F9E] focus:outline-none focus:border-[#182A5C]"
+                  />
+                </div>
+
+                <div className="flex gap-2.5 pt-3 border-t border-[#1B1D2A]/10">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddModalOpen(false)}
+                    className="flex-1 btn-tactile-cream py-2.5 text-xs"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 btn-tactile-orange py-2.5 text-xs"
+                  >
+                    {isEditing ? 'Save Changes' : 'Add to Library'}
+                  </button>
+                </div>
+          </form>
+        </SmoothAccordion>
+      </AdminModal>
     </div>
   );
 };

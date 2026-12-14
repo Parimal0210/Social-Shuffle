@@ -9,6 +9,9 @@ import {
   EventFeedback,
   SafetyReport,
   VolunteerApplication,
+  VolunteerRecord,
+  VolunteerEmailRequest,
+  VolunteerEmailResult,
   AuditLog,
   NotificationItem,
   AttendanceStatus,
@@ -23,8 +26,10 @@ import {
   AdminRecord,
   DualPushNotificationResult,
   CommunityStats,
-  LoginAuditEntry
+  LoginAuditEntry,
+  ConqueredGameEntry
 } from '../types';
+import { matchLibraryGame, normalizeGameTitle } from '../data/bggCatalog';
 import {
   dispatchEventEmailBatch,
   dispatchDualEventNotificationBatch,
@@ -41,6 +46,7 @@ import {
   INITIAL_FEEDBACK,
   INITIAL_REPORTS,
   INITIAL_VOLUNTEERS,
+  INITIAL_TRACKED_VOLUNTEERS,
   INITIAL_AUDIT_LOGS,
   INITIAL_NOTIFICATIONS,
   INITIAL_COMMUNITY_STATS
@@ -49,9 +55,13 @@ import {
   api,
   getStoredApiUrl,
   setStoredApiUrl,
+  clearSessionAuthToken,
+  getSessionAuthToken,
   DEFAULT_API_URL
 } from '../services/api';
+import { sanitizeInput } from '../utils/security';
 import { parseExcelOrCsv } from '../utils/excelImport';
+import { signOutGoogle, prewarmGoogleAuth } from '../utils/googleIdentity';
 
 interface OfflineSyncItem {
   id: string;
@@ -59,6 +69,104 @@ interface OfflineSyncItem {
   target: string;
   timestamp: string;
   data: any;
+}
+
+const REMOVED_VOL_APPS_STORAGE_KEY = 'social_shuffle_pune_v1_removed_vol_apps';
+
+function getRemovedVolunteerAppIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(REMOVED_VOL_APPS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return new Set(parsed.map(String));
+    }
+  } catch {}
+  return new Set();
+}
+
+function addRemovedVolunteerAppId(appId?: string) {
+  if (!appId) return;
+  try {
+    const set = getRemovedVolunteerAppIds();
+    set.add(appId);
+    localStorage.setItem(REMOVED_VOL_APPS_STORAGE_KEY, JSON.stringify(Array.from(set)));
+  } catch {}
+}
+
+function clearRemovedVolunteerAppId(appId?: string) {
+  if (!appId) return;
+  try {
+    const set = getRemovedVolunteerAppIds();
+    if (set.delete(appId)) {
+      localStorage.setItem(REMOVED_VOL_APPS_STORAGE_KEY, JSON.stringify(Array.from(set)));
+    }
+  } catch {}
+}
+
+function buildTrackedVolunteerFromApplication(
+  vol: VolunteerApplication,
+  participantsList: Participant[]
+): VolunteerRecord {
+  const volEmail = (vol.email || '').trim().toLowerCase();
+  const volDigits = (vol.phone || '').replace(/\D/g, '').slice(-10);
+  const matchedPart = participantsList.find(
+    p =>
+      (volEmail && (p.email || '').trim().toLowerCase() === volEmail) ||
+      (volDigits.length >= 10 && (p.phone || '').replace(/\D/g, '').slice(-10) === volDigits)
+  );
+  const joinedResp = (vol.preferredResponsibilities || []).join(' ').toLowerCase();
+  let mappedCat = 'Game Master';
+  if (joinedResp.includes('explainer') || joinedResp.includes('teacher') || joinedResp.includes('game master')) {
+    mappedCat = 'Game Master';
+  } else if (joinedResp.includes('content') || joinedResp.includes('photo') || joinedResp.includes('shoot')) {
+    mappedCat = 'Content Shooting';
+  } else if (joinedResp.includes('manage') || joinedResp.includes('coord')) {
+    mappedCat = 'Management';
+  } else if (joinedResp.includes('welcome') || joinedResp.includes('desk')) {
+    mappedCat = 'Welcome Desk';
+  }
+  return {
+    id: `tvol-${vol.id}`,
+    name: vol.name,
+    email: volEmail,
+    phone: vol.phone || '',
+    area: vol.area || 'Pune',
+    category: mappedCat,
+    joinedDate: (vol.submittedAt || '').slice(0, 10) || new Date().toISOString().slice(0, 10),
+    notes: vol.skills || '',
+    status: 'active',
+    participantId: matchedPart?.id,
+    applicationId: vol.id,
+    volunteeredEventIds: [],
+    manualEventsCount: 0,
+    freeEventsUsed: 0
+  };
+}
+
+function mergeAcceptedAppsIntoTracked(
+  apps: VolunteerApplication[],
+  baseTracked: VolunteerRecord[],
+  participantsList: Participant[],
+  excludedAppIds: Set<string> = new Set()
+): VolunteerRecord[] {
+  const result = [...baseTracked];
+  apps.forEach(app => {
+    if ((app.status || '').trim().toLowerCase() !== 'accepted') return;
+    if (excludedAppIds.has(app.id)) return;
+    const appEmail = (app.email || '').trim().toLowerCase();
+    const appDigits = (app.phone || '').replace(/\D/g, '').slice(-10);
+    const alreadyTracked = result.some(
+      tv =>
+        tv.applicationId === app.id ||
+        tv.id === `tvol-${app.id}` ||
+        (appEmail && (tv.email || '').trim().toLowerCase() === appEmail) ||
+        (appDigits.length >= 10 && (tv.phone || '').replace(/\D/g, '').slice(-10) === appDigits)
+    );
+    if (!alreadyTracked) {
+      result.push(buildTrackedVolunteerFromApplication(app, participantsList));
+    }
+  });
+  return result;
 }
 
 interface AppContextType {
@@ -97,6 +205,8 @@ interface AppContextType {
   setAuthModalMode: (mode: 'login' | 'register') => void;
   openAuthModal: (mode?: 'login' | 'register' | 'admin_login', pendingEventId?: string) => void;
   closeAuthModal: () => void;
+  homeNavCounter: number;
+  navigateToHome: () => void;
   adminsList: AdminRecord[];
   checkIsAdmin: (emailOrPhone: string) => AdminRecord | undefined;
 
@@ -115,6 +225,7 @@ interface AppContextType {
   feedbackList: EventFeedback[];
   reportsList: SafetyReport[];
   volunteersList: VolunteerApplication[];
+  trackedVolunteers: VolunteerRecord[];
   auditLogs: AuditLog[];
   notifications: NotificationItem[];
   communityStats: CommunityStats;
@@ -146,7 +257,7 @@ interface AppContextType {
   // Attendance management (Admin & Participant)
   updateAttendanceStatus: (registrationId: string, status: AttendanceStatus) => void;
   markAttendance: (registrationId: string, status: AttendanceStatus) => void;
-  addWalkInRegistration: (eventId: string, data: { name: string; phone: string; email: string; area: string; paxCount: number; paymentStatus: PaymentStatus; notes?: string }) => void;
+  addWalkInRegistration: (eventId: string, data: { name: string; phone: string; email: string; area: string; paxCount: number; paymentStatus: PaymentStatus; guests?: GuestInfo[]; amountPaid?: number; notes?: string }) => Registration;
   toggleGamePlayedForAttendee: (registrationId: string, gameId: string) => void;
   updateGamesPlayedForRegistration: (registrationId: string, gameIds: string[]) => void;
   updateRegistrationNotes: (registrationId: string, notes: string) => void;
@@ -159,24 +270,66 @@ interface AppContextType {
   updateEvent: (id: string, updates: Partial<ShuffleEvent>) => void;
   archiveEvent: (id: string) => void;
   duplicateEvent: (id: string) => ShuffleEvent;
+  deleteEvent: (id: string) => void;
 
   // Game Management (Admin)
   addGame: (gameData: Omit<Game, 'id' | 'playsCount'>) => void;
   editGame: (id: string, updates: Partial<Game>) => void;
   updateGame: (id: string, updates: Partial<Game>) => void;
   toggleGameActive: (id: string) => void;
+  deleteGame: (id: string) => void;
 
-  // Participant CRM (Admin)
+  // Participant CRM & Gaming Passport
   updateParticipant: (id: string, updates: Partial<Participant>) => void;
+  addConqueredGame: (entry: {
+    name: string;
+    genre: string;
+    players: string;
+    duration: string;
+    datePlayed: string;
+    notes?: string;
+    libraryGameId?: string;
+  }) => ConqueredGameEntry;
+  addConqueredGamesBulk: (
+    entries: Array<{
+      name: string;
+      genre?: string;
+      players?: string;
+      duration?: string;
+      datePlayed?: string;
+      notes?: string;
+      libraryGameId?: string;
+    }>
+  ) => { addedCount: number; skippedCount: number; addedEntries: ConqueredGameEntry[] };
+  updateConqueredGame: (entryId: string, updates: Partial<ConqueredGameEntry>) => void;
+  removeConqueredGame: (entryId: string) => void;
   addParticipant: (participant: Omit<Participant, 'id' | 'joinedDate' | 'totalEventsAttended' | 'totalRegistrations' | 'gamesPlayedIds' | 'venuesVisited' | 'totalPaxBrought'>) => Participant;
   detectDuplicate: (email: string, phone: string, name?: string) => Participant | null;
   mergeParticipants: (sourceId: string, targetId: string) => void;
+  deleteParticipant: (id: string) => void;
 
-  // Community forms
+  // Community forms & Volunteer Tracking
   submitFeedback: (feedback: Omit<EventFeedback, 'id' | 'createdAt'>) => void;
   submitSafetyReport: (report: Omit<SafetyReport, 'id' | 'createdAt' | 'status'>) => void;
   submitVolunteerApplication: (app: Omit<VolunteerApplication, 'id' | 'status' | 'submittedAt'>) => void;
   updateVolunteerStatus: (id: string, status: VolunteerStatus) => void;
+  addTrackedVolunteer: (vol: {
+    name: string;
+    email?: string;
+    phone?: string;
+    area?: string;
+    category: string;
+    joinedDate: string;
+    notes?: string;
+    initialEventsCount?: number;
+    participantId?: string;
+  }) => VolunteerRecord;
+  updateTrackedVolunteer: (id: string, updates: Partial<VolunteerRecord>) => void;
+  adjustVolunteerEventsCount: (id: string, delta: number, manualEventTitle?: string, manualEventDate?: string) => void;
+  adjustVolunteerFreeEventsUsed: (id: string, delta: number) => void;
+  removeTrackedVolunteer: (id: string) => void;
+  assignVolunteersToEvent: (eventId: string, volunteerIds: string[]) => void;
+  emailAllVolunteers: (request: VolunteerEmailRequest) => Promise<VolunteerEmailResult>;
   updateReportStatus: (id: string, status: 'New' | 'Investigating' | 'Resolved', notes?: string) => void;
 
   // CSV & Excel Import / Export
@@ -200,7 +353,11 @@ interface AppContextType {
   sendEventBroadcast: (request: EventEmailBroadcastRequest) => Promise<DualPushNotificationResult & { sentCount?: number }>;
   sendEventReminder: (eventId: string, note?: string) => Promise<boolean>;
   sendRegistrationConfirmationEmail: (registrationId: string) => Promise<boolean>;
-  sendCommunityAnnouncement: (title: string, message: string) => Promise<boolean>;
+  sendCommunityAnnouncement: (
+    title: string,
+    message: string,
+    options?: { sendEmail?: boolean }
+  ) => Promise<{ success: boolean; sentCount?: number; totalParticipants?: number; message?: string }>;
   refreshLiveData: () => Promise<void>;
 
   // Reset database
@@ -237,11 +394,39 @@ export const PRIYA_AUTH_USER: AuthUser = {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Database admins list loaded from initial seed or cached
+  // Database admins list loaded from initial seed or cached (excluding removed hosts/legacy emails)
   const [adminsList, setAdminsList] = useState<AdminRecord[]>(() => {
     if (typeof window === 'undefined') return INITIAL_ADMINS;
-    const saved = localStorage.getItem(`${STORAGE_KEY}_admins`);
-    return saved ? JSON.parse(saved) : INITIAL_ADMINS;
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_admins`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          const filtered = parsed
+            .filter(
+              (a: AdminRecord) =>
+                a &&
+                a.id !== 'u-admin-aman' &&
+                a.id !== 'u-admin-parimal-work' &&
+                !['admin@socialshuffle.com', 'parimal.work@gmail.com', 'diksha@socialshuffle.in'].includes(
+                  (a.email || '').trim().toLowerCase()
+                )
+            )
+            .map((a: AdminRecord) =>
+              a.id === 'u-admin-diksha' ? { ...a, email: 'birladiksha01@gmail.com' } : a
+            );
+          const existingIds = new Set(filtered.map(a => a.id));
+          const existingEmails = new Set(filtered.map(a => (a.email || '').trim().toLowerCase()));
+          for (const initAdmin of INITIAL_ADMINS) {
+            if (!existingIds.has(initAdmin.id) && !existingEmails.has(initAdmin.email.trim().toLowerCase())) {
+              filtered.push(initAdmin);
+            }
+          }
+          if (filtered.length > 0) return filtered;
+        }
+      }
+    } catch {}
+    return INITIAL_ADMINS;
   });
 
   // Helper to query database admins table by email or phone
@@ -249,44 +434,91 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!identOrEmail) return undefined;
     const clean = identOrEmail.trim().toLowerCase();
     const digits = clean.replace(/[^0-9]/g, '');
-    return adminsList.find(a => {
+    const pool = adminsList.length >= INITIAL_ADMINS.length ? adminsList : [...adminsList, ...INITIAL_ADMINS];
+    return pool.find(a => {
       const aEmail = a.email.trim().toLowerCase();
       const aPhoneDigits = (a.phone || '').replace(/[^0-9]/g, '');
       return aEmail === clean || (digits.length >= 10 && aPhoneDigits.includes(digits));
     });
   };
 
+  const clearAuthStorage = () => {
+    try {
+      clearSessionAuthToken();
+      sessionStorage.removeItem(`${STORAGE_KEY}_auth_user`);
+      sessionStorage.removeItem(`${STORAGE_KEY}_session_active`);
+      sessionStorage.removeItem(`${STORAGE_KEY}_last_active_at`);
+      sessionStorage.removeItem(`${STORAGE_KEY}_session_expires_at`);
+      // Clean any legacy localStorage auth keys & sensitive cached CRM/audit/report data so closed browser or logout retains zero PII
+      localStorage.removeItem(`${STORAGE_KEY}_auth_user`);
+      localStorage.removeItem(`${STORAGE_KEY}_session_active`);
+      localStorage.removeItem(`${STORAGE_KEY}_last_active_at`);
+      localStorage.removeItem(`${STORAGE_KEY}_reports`);
+      localStorage.removeItem(`${STORAGE_KEY}_audit`);
+      localStorage.removeItem(`${STORAGE_KEY}_volunteers`);
+      localStorage.removeItem(`${STORAGE_KEY}_tracked_volunteers`);
+      localStorage.removeItem(`${STORAGE_KEY}_registrations`);
+      localStorage.removeItem(`${STORAGE_KEY}_participants`);
+      localStorage.removeItem(`${STORAGE_KEY}_admins`);
+      localStorage.removeItem(`${STORAGE_KEY}_login_logs`);
+    } catch {}
+  };
+
+  const persistSessionAuth = (user: AuthUser, timestamp: number = Date.now()) => {
+    try {
+      sessionStorage.setItem(`${STORAGE_KEY}_auth_user`, JSON.stringify(user));
+      sessionStorage.setItem(`${STORAGE_KEY}_session_active`, 'true');
+      sessionStorage.setItem(`${STORAGE_KEY}_last_active_at`, String(timestamp));
+      sessionStorage.setItem(`${STORAGE_KEY}_session_expires_at`, String(timestamp + INACTIVITY_TIMEOUT_MS));
+      localStorage.removeItem(`${STORAGE_KEY}_logged_out`);
+      // Ensure auth never persists in localStorage across browser close
+      localStorage.removeItem(`${STORAGE_KEY}_auth_user`);
+      localStorage.removeItem(`${STORAGE_KEY}_session_active`);
+      localStorage.removeItem(`${STORAGE_KEY}_last_active_at`);
+    } catch {}
+  };
+
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => {
     if (typeof window === 'undefined') return null;
-    const isLoggedOut = localStorage.getItem(`${STORAGE_KEY}_logged_out`) === 'true';
-    const saved = localStorage.getItem(`${STORAGE_KEY}_auth_user`);
-    const lastActiveStr = localStorage.getItem(`${STORAGE_KEY}_last_active_at`);
+
+    // Clean any legacy localStorage auth session so closing browser always logs user off
+    try {
+      localStorage.removeItem(`${STORAGE_KEY}_auth_user`);
+      localStorage.removeItem(`${STORAGE_KEY}_session_active`);
+      localStorage.removeItem(`${STORAGE_KEY}_last_active_at`);
+    } catch {}
+
+    const isSessionActive = sessionStorage.getItem(`${STORAGE_KEY}_session_active`) === 'true';
+    const saved = sessionStorage.getItem(`${STORAGE_KEY}_auth_user`);
+    const lastActiveStr = sessionStorage.getItem(`${STORAGE_KEY}_last_active_at`);
+    const expiresAtStr = sessionStorage.getItem(`${STORAGE_KEY}_session_expires_at`);
     const now = Date.now();
 
-    // 1. If an active session is saved in localStorage and user hasn't explicitly logged out
-    if (saved && !isLoggedOut) {
+    // Only restore session within an open browser tab/session that has not expired
+    if (saved && isSessionActive) {
       try {
         const user: AuthUser = JSON.parse(saved);
-        if (lastActiveStr) {
-          const lastActive = parseInt(lastActiveStr, 10);
-          if (!isNaN(lastActive) && (now - lastActive > INACTIVITY_TIMEOUT_MS)) {
-            // User inactive for over 30 days -> reset to logged out (Guest View)
-            localStorage.removeItem(`${STORAGE_KEY}_auth_user`);
-            localStorage.removeItem(`${STORAGE_KEY}_session_active`);
-            localStorage.setItem(`${STORAGE_KEY}_logged_out`, 'true');
-            return null;
-          }
+        const lastActive = lastActiveStr ? parseInt(lastActiveStr, 10) : NaN;
+        const expiresAt = expiresAtStr ? parseInt(expiresAtStr, 10) : NaN;
+
+        const isExpiredByInactivity = !isNaN(lastActive) && (now - lastActive > INACTIVITY_TIMEOUT_MS);
+        const isExpiredByTimestamp = !isNaN(expiresAt) && now > expiresAt;
+
+        if (isExpiredByInactivity || isExpiredByTimestamp) {
+          clearAuthStorage();
+          signOutGoogle().catch(() => {});
+          return null;
         }
+
         if (user && (user.id || user.email)) {
-          // Identify logged in individual against database admins table
-          const matchedAdmin = INITIAL_ADMINS.find(a => 
+          const matchedAdmin = INITIAL_ADMINS.find(a =>
             a.email.trim().toLowerCase() === (user.email || '').trim().toLowerCase() ||
             (user.phone && a.phone && a.phone.replace(/[^0-9]/g, '') === user.phone.replace(/[^0-9]/g, ''))
           );
           if (matchedAdmin) {
             user.role = 'admin';
             user.name = user.name || matchedAdmin.name;
-            user.phone = user.phone || matchedAdmin.phone || '+91 98220 99887';
+            user.phone = user.phone || matchedAdmin.phone || '+91 92849 83072';
             user.designation = matchedAdmin.designation;
             user.adminRole = 'Super Admin';
             user.status = 'Active';
@@ -296,53 +528,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           } else {
             user.role = 'participant';
           }
-          localStorage.setItem(`${STORAGE_KEY}_last_active_at`, String(now));
-          localStorage.setItem(`${STORAGE_KEY}_session_active`, 'true');
+          persistSessionAuth(user, now);
           return user;
         }
-      } catch (e) {
-        // Fallback
+      } catch {
+        clearAuthStorage();
       }
     }
 
-    // 2. Initial state: Auto-identify current logged-in individual (Parimal Shete)
-    // Check against database admins table:
-    // If role is admin -> show Admin View; else -> show Participant View
-    if (!isLoggedOut) {
-      const defaultAdmin = INITIAL_ADMINS.find(a => a.email.toLowerCase() === 'parimalmshete@gmail.com') || INITIAL_ADMINS[0];
-      const initialUser: AuthUser = {
-        id: `u-${defaultAdmin.id}`,
-        name: defaultAdmin.name,
-        email: defaultAdmin.email,
-        phone: defaultAdmin.phone || '+91 98220 99887',
-        role: 'admin', // Verified from database admins table
-        area: 'Koregaon Park, Pune',
-        participantId: 'p-parimal',
-        bio: defaultAdmin.bio || `${defaultAdmin.designation} • Social Shuffle Organizer`,
-        avatar: defaultAdmin.avatar,
-        designation: defaultAdmin.designation,
-        adminRole: 'Super Admin',
-        status: 'Active',
-        joinedDate: defaultAdmin.createdAt || '2024-01-01',
-        permissions: ['events', 'attendance', 'crm', 'games', 'broadcasts', 'finance', 'reports', 'settings', 'audit'],
-        authProvider: 'google',
-        loginAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString()
-      };
-      try {
-        localStorage.setItem(`${STORAGE_KEY}_auth_user`, JSON.stringify(initialUser));
-        localStorage.setItem(`${STORAGE_KEY}_session_active`, 'true');
-        localStorage.setItem(`${STORAGE_KEY}_last_active_at`, String(now));
-      } catch {}
-      return initialUser;
-    }
-
-    // Default view: Guest View (currentUser = null) when explicitly logged out
+    // Fresh browser open or closed browser: start logged off (Guest View)
     return null;
   });
 
   const [lastActiveTimestamp, setLastActiveTimestamp] = useState<number>(() => {
-    const saved = localStorage.getItem(`${STORAGE_KEY}_last_active_at`);
+    const saved = typeof window !== 'undefined' ? sessionStorage.getItem(`${STORAGE_KEY}_last_active_at`) : null;
     return saved ? parseInt(saved, 10) : Date.now();
   });
 
@@ -363,11 +562,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Refers to database admin table for administrator name when logged in
   const adminName = (currentUser?.role === 'admin' && currentUser?.name)
     ? currentUser.name
-    : (adminsList[0]?.name || 'Parimal Shete (Host)');
+    : (adminsList[0]?.name || 'Parimal Shete');
 
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [pendingEventIdForRegistration, setPendingEventIdForRegistration] = useState<string | null>(null);
+  const [homeNavCounter, setHomeNavCounter] = useState<number>(0);
+
+  const navigateToHome = useCallback(() => {
+    setHomeNavCounter(prev => prev + 1);
+  }, []);
 
   const openAuthModal = (mode: 'login' | 'register' | 'admin_login' = 'login', pendingEventId?: string) => {
     setAuthModalMode(mode === 'admin_login' ? 'login' : mode);
@@ -387,12 +591,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const switchToGuestView = () => {
     setCurrentUser(null);
-    localStorage.removeItem(`${STORAGE_KEY}_auth_user`);
+    setCurrentParticipantId('');
+    setReportsList([]);
+    setAuditLogs([]);
+    setVolunteersList([]);
+    setTrackedVolunteers([]);
+    setRegistrations([]);
+    clearAuthStorage();
     localStorage.setItem(`${STORAGE_KEY}_logged_out`, 'true');
+    api.logout().catch(() => {});
+    signOutGoogle().catch(() => {});
     setRoleState('participant');
   };
-
-
 
   // IDENTIFY LOGGED IN INDIVIDUAL & ENFORCE ROLE:
   // Query the admins table in the database to identify admin users.
@@ -408,60 +618,110 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         name: (adminMatch && (!currentUser.name || currentUser.name.includes('Shuffler'))) ? adminMatch.name : currentUser.name
       };
 
-      localStorage.setItem(`${STORAGE_KEY}_auth_user`, JSON.stringify(userToSave));
-      localStorage.setItem(`${STORAGE_KEY}_session_active`, 'true');
-      localStorage.removeItem(`${STORAGE_KEY}_logged_out`);
-
+      persistSessionAuth(userToSave, Date.now());
       setRoleState(determinedRole);
 
       if (currentUser.participantId) {
         setCurrentParticipantId(currentUser.participantId);
       }
     } else {
-      localStorage.removeItem(`${STORAGE_KEY}_auth_user`);
-      localStorage.removeItem(`${STORAGE_KEY}_session_active`);
+      clearAuthStorage();
       setRoleState('participant');
     }
   }, [currentUser, adminsList]);
 
-  // AUTOMATIC 30-DAY INACTIVITY RENEWAL & EXPIRATION CHECK:
-  // As long as the user is active, their 30-day session continuously extends.
-  // If no activity occurs for 30 consecutive days, they are logged out.
+  // AUTOMATIC SESSION EXPIRATION & CROSS-TAB LOGOFF CHECK:
+  // Uses sessionStorage (automatically clears on browser close) + expiration & activity checks.
   useEffect(() => {
     if (!currentUser) return;
 
     let lastThrottle = Date.now();
 
-    const recordUserActivity = () => {
+    const performAutoLogoff = () => {
+      setCurrentUser(null);
+      setCurrentParticipantId('');
+      setReportsList([]);
+      setAuditLogs([]);
+      setVolunteersList([]);
+      setRegistrations([]);
+      clearAuthStorage();
+      localStorage.setItem(`${STORAGE_KEY}_logged_out`, 'true');
+      api.logout().catch(() => {});
+      signOutGoogle().catch(() => {});
+      setRoleState('participant');
+    };
+
+    // Verify stored Bearer session token against backend so tampered/expired tokens log out immediately
+    const token = getSessionAuthToken();
+    if (token) {
+      api.getCurrentUser(token).then(res => {
+        if (res && res.isAuthenticated === false) {
+          performAutoLogoff();
+        }
+      }).catch(() => {});
+    }
+
+    const checkSessionValidity = (): boolean => {
       const now = Date.now();
-      // Throttle localStorage writes to at most once per 30 seconds
+      const isSessionActive = sessionStorage.getItem(`${STORAGE_KEY}_session_active`) === 'true';
+      const lastActiveStr = sessionStorage.getItem(`${STORAGE_KEY}_last_active_at`);
+      const expiresAtStr = sessionStorage.getItem(`${STORAGE_KEY}_session_expires_at`);
+
+      if (!isSessionActive) {
+        performAutoLogoff();
+        return false;
+      }
+
+      const lastActive = lastActiveStr ? parseInt(lastActiveStr, 10) : lastThrottle;
+      const expiresAt = expiresAtStr ? parseInt(expiresAtStr, 10) : (lastActive + INACTIVITY_TIMEOUT_MS);
+
+      if (now - lastActive > INACTIVITY_TIMEOUT_MS || now > expiresAt) {
+        performAutoLogoff();
+        return false;
+      }
+      return true;
+    };
+
+    const recordUserActivity = () => {
+      if (!checkSessionValidity()) return;
+      const now = Date.now();
       if (now - lastThrottle > 30000) {
         lastThrottle = now;
         setLastActiveTimestamp(now);
-        localStorage.setItem(`${STORAGE_KEY}_last_active_at`, String(now));
+        try {
+          sessionStorage.setItem(`${STORAGE_KEY}_last_active_at`, String(now));
+          sessionStorage.setItem(`${STORAGE_KEY}_session_expires_at`, String(now + INACTIVITY_TIMEOUT_MS));
+        } catch {}
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        checkSessionValidity();
+      }
+    };
+
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key === `${STORAGE_KEY}_logged_out_at` && e.newValue) {
+        performAutoLogoff();
       }
     };
 
     const activityEvents = ['mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
     activityEvents.forEach(evt => window.addEventListener(evt, recordUserActivity, { passive: true }));
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('storage', handleStorageSync);
 
-    // Periodic check every 60 seconds
     const intervalId = setInterval(() => {
-      const now = Date.now();
-      const lastActiveStr = localStorage.getItem(`${STORAGE_KEY}_last_active_at`);
-      const lastActive = lastActiveStr ? parseInt(lastActiveStr, 10) : lastThrottle;
-      if (now - lastActive > INACTIVITY_TIMEOUT_MS) {
-        // Exceeded 30 days of inactivity!
-        setCurrentUser(null);
-        localStorage.removeItem(`${STORAGE_KEY}_auth_user`);
-        localStorage.removeItem(`${STORAGE_KEY}_last_active_at`);
-        localStorage.setItem(`${STORAGE_KEY}_logged_out`, 'true');
-        setRoleState('participant');
-      }
-    }, 60000);
+      checkSessionValidity();
+    }, 15000);
 
     return () => {
       activityEvents.forEach(evt => window.removeEventListener(evt, recordUserActivity));
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('storage', handleStorageSync);
       clearInterval(intervalId);
     };
   }, [currentUser]);
@@ -564,6 +824,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return INITIAL_VOLUNTEERS;
   });
 
+  const [trackedVolunteers, setTrackedVolunteers] = useState<VolunteerRecord[]>(() => {
+    const excluded = getRemovedVolunteerAppIds();
+    const saved = localStorage.getItem(`${STORAGE_KEY}_tracked_volunteers`);
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return mergeAcceptedAppsIntoTracked(volunteersList, parsed, participants, excluded);
+        }
+      } catch {}
+    }
+    return mergeAcceptedAppsIntoTracked(volunteersList, INITIAL_TRACKED_VOLUNTEERS, participants, excluded);
+  });
+
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY}_audit`);
     if (saved) {
@@ -595,12 +869,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return INITIAL_NOTIFICATIONS.filter(n => !n.title?.toLowerCase().includes('session expired'));
   });
 
+  const normalizeCommunityStats = useCallback((stats: CommunityStats): CommunityStats => {
+    if (!stats?.heroHeadline) return stats;
+    const updatedHeadline = stats.heroHeadline.replace(
+      /Pune['’]s\s+Friendliest\s+Board\s+Game\s+Meetups/gi,
+      "Pune's Coolest Board Game Meetups"
+    );
+    return updatedHeadline === stats.heroHeadline
+      ? stats
+      : { ...stats, heroHeadline: updatedHeadline };
+  }, []);
+
   const [communityStats, setCommunityStats] = useState<CommunityStats>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY}_community_stats`);
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (parsed && parsed.membersCount) return parsed;
+        if (parsed && parsed.membersCount) {
+          if (typeof parsed.heroHeadline === 'string') {
+            parsed.heroHeadline = parsed.heroHeadline.replace(
+              /Pune['’]s\s+Friendliest\s+Board\s+Game\s+Meetups/gi,
+              "Pune's Coolest Board Game Meetups"
+            );
+          }
+          return parsed;
+        }
       } catch {}
     }
     return INITIAL_COMMUNITY_STATS;
@@ -638,6 +931,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     localStorage.setItem(`${STORAGE_KEY}_volunteers`, JSON.stringify(volunteersList));
   }, [volunteersList]);
+
+  useEffect(() => {
+    localStorage.setItem(`${STORAGE_KEY}_tracked_volunteers`, JSON.stringify(trackedVolunteers));
+  }, [trackedVolunteers]);
 
   useEffect(() => {
     localStorage.setItem(`${STORAGE_KEY}_audit`, JSON.stringify(auditLogs));
@@ -802,6 +1099,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser?.id]);
 
 
+  const PASSPORT_CACHE_PREFIX = 'ss_passport_conquered_v1_';
+
+  const readPassportCache = (participantId: string): { conqueredGames: ConqueredGameEntry[]; gamesPlayedIds: string[] } | null => {
+    if (!participantId || typeof window === 'undefined') return null;
+    try {
+      const raw = localStorage.getItem(`${PASSPORT_CACHE_PREFIX}${participantId}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return {
+        conqueredGames: Array.isArray(parsed?.conqueredGames) ? parsed.conqueredGames : [],
+        gamesPlayedIds: Array.isArray(parsed?.gamesPlayedIds) ? parsed.gamesPlayedIds : []
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const writePassportCache = (participantId: string, conqueredGames: ConqueredGameEntry[], gamesPlayedIds: string[]) => {
+    if (!participantId || typeof window === 'undefined') return;
+    try {
+      localStorage.setItem(
+        `${PASSPORT_CACHE_PREFIX}${participantId}`,
+        JSON.stringify({ conqueredGames, gamesPlayedIds })
+      );
+    } catch {}
+  };
+
+  const mergeParticipantWithPassportCache = (p: Participant): Participant => {
+    const cached = readPassportCache(p.id);
+    if (!cached) return p;
+    const serverEntries = Array.isArray(p.conqueredGames) ? p.conqueredGames : [];
+    const seenIds = new Set(serverEntries.map(e => e.id));
+    const mergedEntries = [...serverEntries];
+    cached.conqueredGames.forEach(ce => {
+      if (!seenIds.has(ce.id)) {
+        seenIds.add(ce.id);
+        mergedEntries.push(ce);
+      }
+    });
+    const mergedPlayedIds = Array.from(new Set([...(p.gamesPlayedIds || []), ...cached.gamesPlayedIds]));
+    return {
+      ...p,
+      conqueredGames: mergedEntries,
+      gamesPlayedIds: mergedPlayedIds
+    };
+  };
+
   // Current participant object with safe fallback when participants table is empty
   const fallbackParticipant: Participant = {
     id: currentUser?.participantId || (currentUser ? `p-${currentUser.id}` : 'p-guest'),
@@ -809,20 +1153,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     email: currentUser?.email || '',
     phone: currentUser?.phone || '',
     area: currentUser?.area || 'Pune',
-    bio: currentUser?.bio || 'Pune tabletop & board game enthusiast',
+    bio: currentUser?.bio || 'Tabletop & board game enthusiast',
     joinedDate: currentUser?.loginAt ? currentUser.loginAt.slice(0, 10) : new Date().toISOString().slice(0, 10),
     totalEventsAttended: 0,
     totalRegistrations: 0,
     gamesPlayedIds: [],
+    conqueredGames: [],
     venuesVisited: [],
     totalPaxBrought: 0
   };
 
-  const currentParticipant = (
+  const rawCurrentParticipant = (
     participants.find(p => p.id === currentParticipantId || (currentUser?.email && p.email?.toLowerCase() === currentUser.email.toLowerCase())) ||
     participants[0] ||
     fallbackParticipant
   );
+  const currentParticipant = mergeParticipantWithPassportCache(rawCurrentParticipant);
 
   // Spring Boot + MySQL Connectivity
   const [backendStatus, setBackendStatus] = useState<'connected' | 'offline' | 'checking'>('checking');
@@ -863,6 +1209,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         beFeedback,
         beReports,
         beVolunteers,
+        beTrackedVolunteers,
         beAuditLogs,
         beNotifications,
         beStats
@@ -875,24 +1222,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         api.getFeedback().catch(() => null),
         api.getReports().catch(() => null),
         api.getVolunteers().catch(() => null),
+        api.getTrackedVolunteers().catch(() => null),
         api.getAuditLogs().catch(() => null),
         api.getNotifications().catch(() => null),
         api.getCommunityStats().catch(() => null)
       ]);
 
-      if (beEvents && beEvents.length > 0) {
+      if (Array.isArray(beEvents)) {
         setEvents(beEvents);
         localStorage.setItem(`${STORAGE_KEY}_events`, JSON.stringify(beEvents));
       }
-      if (beGames && beGames.length > 0) {
+      if (Array.isArray(beGames)) {
         setGames(beGames);
         localStorage.setItem(`${STORAGE_KEY}_games`, JSON.stringify(beGames));
       }
-      if (beParticipants && beParticipants.length > 0) {
-        setParticipants(beParticipants);
-        localStorage.setItem(`${STORAGE_KEY}_participants`, JSON.stringify(beParticipants));
+      if (Array.isArray(beParticipants)) {
+        const mergedParticipants = beParticipants.map(mergeParticipantWithPassportCache);
+        setParticipants(mergedParticipants);
+        localStorage.setItem(`${STORAGE_KEY}_participants`, JSON.stringify(mergedParticipants));
       }
-      if (beRegistrations && beRegistrations.length > 0) {
+      if (Array.isArray(beRegistrations)) {
         setRegistrations(beRegistrations);
         localStorage.setItem(`${STORAGE_KEY}_registrations`, JSON.stringify(beRegistrations));
       }
@@ -900,23 +1249,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAdminsList(beAdmins);
         localStorage.setItem(`${STORAGE_KEY}_admins`, JSON.stringify(beAdmins));
       }
-      if (beFeedback && beFeedback.length > 0) {
+      if (Array.isArray(beFeedback)) {
         setFeedbackList(beFeedback);
         localStorage.setItem(`${STORAGE_KEY}_feedback`, JSON.stringify(beFeedback));
       }
-      if (beReports && beReports.length > 0) {
+      if (Array.isArray(beReports)) {
         setReportsList(beReports);
         localStorage.setItem(`${STORAGE_KEY}_reports`, JSON.stringify(beReports));
       }
-      if (beVolunteers && beVolunteers.length > 0) {
+      if (Array.isArray(beVolunteers)) {
         setVolunteersList(beVolunteers);
         localStorage.setItem(`${STORAGE_KEY}_volunteers`, JSON.stringify(beVolunteers));
       }
-      if (beAuditLogs && beAuditLogs.length > 0) {
+      const excludedApps = getRemovedVolunteerAppIds();
+      const resolvedApps = Array.isArray(beVolunteers) ? beVolunteers : volunteersList;
+      const resolvedParts = Array.isArray(beParticipants)
+        ? beParticipants.map(mergeParticipantWithPassportCache)
+        : participants;
+      if (Array.isArray(beTrackedVolunteers)) {
+        const synced = mergeAcceptedAppsIntoTracked(resolvedApps, beTrackedVolunteers, resolvedParts, excludedApps);
+        setTrackedVolunteers(synced);
+        localStorage.setItem(`${STORAGE_KEY}_tracked_volunteers`, JSON.stringify(synced));
+      } else if (Array.isArray(beVolunteers)) {
+        setTrackedVolunteers(prev => {
+          const synced = mergeAcceptedAppsIntoTracked(beVolunteers, prev, resolvedParts, excludedApps);
+          localStorage.setItem(`${STORAGE_KEY}_tracked_volunteers`, JSON.stringify(synced));
+          return synced;
+        });
+      }
+      if (Array.isArray(beAuditLogs)) {
         setAuditLogs(beAuditLogs);
         localStorage.setItem(`${STORAGE_KEY}_audit`, JSON.stringify(beAuditLogs));
       }
-      if (beNotifications && beNotifications.length > 0) {
+      if (Array.isArray(beNotifications)) {
         const filteredNotifs = beNotifications.filter(n =>
           !n.id.toLowerCase().includes('expired') &&
           !n.title?.toLowerCase().includes('session expired') &&
@@ -926,8 +1291,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         localStorage.setItem(`${STORAGE_KEY}_notifications`, JSON.stringify(filteredNotifs));
       }
       if (beStats && beStats.membersCount) {
-        setCommunityStats(beStats);
-        localStorage.setItem(`${STORAGE_KEY}_community_stats`, JSON.stringify(beStats));
+        const normalizedStats = normalizeCommunityStats(beStats);
+        setCommunityStats(normalizedStats);
+        localStorage.setItem(`${STORAGE_KEY}_community_stats`, JSON.stringify(normalizedStats));
       }
       setBackendStatus('connected');
     } catch (err) {
@@ -943,7 +1309,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       active = false;
     };
-  }, [refreshLiveData]);
+  }, [refreshLiveData, currentUser?.id, currentUser?.role]);
 
   // Guaranteed DB Sync for Community Stats: Always fetch fresh data from database on mount & focus
   useEffect(() => {
@@ -952,14 +1318,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const stats = await api.getCommunityStats();
         if (active && stats && stats.membersCount) {
-          setCommunityStats(stats);
-          localStorage.setItem(`${STORAGE_KEY}_community_stats`, JSON.stringify(stats));
+          const normalizedStats = normalizeCommunityStats(stats);
+          setCommunityStats(normalizedStats);
+          localStorage.setItem(`${STORAGE_KEY}_community_stats`, JSON.stringify(normalizedStats));
         }
       } catch (err) {
         console.warn('[AppContext] Failed to load community stats from DB:', err);
       }
     };
 
+    api.warmBackend();
+    prewarmGoogleAuth();
     fetchLiveCommunityStats();
 
     const handleFocus = () => {
@@ -1001,157 +1370,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // --- Participant & Admin Authentication ---
+  // --- Participant & Admin Authentication (Strictly Validated Against Database Tables) ---
   const login = async (credentials: LoginCredentials): Promise<{ success: boolean; message: string }> => {
+    if (!credentials.emailOrPhone?.trim()) {
+      return { success: false, message: 'Email address or phone number is required.' };
+    }
+    if (!credentials.password) {
+      return { success: false, message: 'Password is required.' };
+    }
+
     try {
-      // Connect to Spring Boot REST API
+      // Validate credentials directly against database tables (admins / participants / user_credentials)
       const backendRes = await api.login(credentials);
-      if (backendRes && backendRes.user) {
+      if (backendRes && !backendRes.rejected && (backendRes.success === true || Boolean(backendRes.user && backendRes.token)) && backendRes.user) {
         const now = Date.now();
-        localStorage.removeItem(`${STORAGE_KEY}_logged_out`);
-        localStorage.setItem(`${STORAGE_KEY}_last_active_at`, String(now));
+        persistSessionAuth(backendRes.user, now);
         setLastActiveTimestamp(now);
         setCurrentUser(backendRes.user);
+        setRoleState(backendRes.user.role === 'admin' ? 'admin' : 'participant');
         if (backendRes.participant) {
           setCurrentParticipantId(backendRes.participant.id);
           setParticipants(prev => {
-            if (!prev.find(p => p.id === backendRes.participant!.id)) {
-              return [backendRes.participant!, ...prev];
+            const existsIdx = prev.findIndex(p => p.id === backendRes.participant!.id);
+            if (existsIdx >= 0) {
+              const updated = [...prev];
+              updated[existsIdx] = backendRes.participant!;
+              return updated;
             }
-            return prev;
+            return [backendRes.participant!, ...prev];
           });
         }
+        setPendingEventIdForRegistration(null);
         setShowAuthModal(false);
-        return { success: true, message: `Welcome back, ${backendRes.user.name}!` };
+        navigateToHome();
+        return { success: true, message: backendRes.message || `Welcome back, ${backendRes.user.name}!` };
       }
+
+      return {
+        success: false,
+        message: backendRes?.message || 'Invalid credentials. Please check your email and password.'
+      };
     } catch {
-      // Fallback to local authentication
-    }
-
-    const ident = credentials.emailOrPhone.trim().toLowerCase();
-
-    // Check if admin credentials match by ALL COMBINED DETAILS in database admins table
-    // (Must match Name, Email, and Phone combined — not only name or not only email!)
-    const inputEmail = String(credentials.email || (credentials.emailOrPhone?.includes('@') ? credentials.emailOrPhone : '')).trim().toLowerCase();
-    const inputPhoneDigits = String(credentials.phone || (!credentials.emailOrPhone?.includes('@') ? credentials.emailOrPhone : '')).replace(/[^0-9]/g, '');
-    const inputName = String(credentials.name || '').trim().toLowerCase();
-
-    let matchedAdminCombined: AdminRecord | undefined;
-    let partialAdminMatch: AdminRecord | undefined;
-    let missingAdminFields: string[] = [];
-
-    for (const admin of adminsList) {
-      if (!admin.active) continue;
-      const adminEmail = (admin.email || '').trim().toLowerCase();
-      const adminName = (admin.name || '').trim().toLowerCase();
-      const adminPhoneDigits = (admin.phone || '').replace(/[^0-9]/g, '');
-
-      const emailMatches = Boolean(inputEmail && adminEmail && inputEmail === adminEmail);
-      const phoneMatches = Boolean(
-        inputPhoneDigits.length >= 10 &&
-        adminPhoneDigits.length >= 10 &&
-        (adminPhoneDigits.includes(inputPhoneDigits) || inputPhoneDigits.includes(adminPhoneDigits))
-      );
-      const nameMatches = Boolean(
-        inputName &&
-        adminName &&
-        (adminName === inputName || adminName.includes(inputName) || inputName.includes(adminName))
-      );
-
-      if (emailMatches && phoneMatches && nameMatches) {
-        matchedAdminCombined = admin;
-        break;
-      }
-
-      if (emailMatches || phoneMatches || (inputName && nameMatches)) {
-        partialAdminMatch = admin;
-        missingAdminFields = [
-          !nameMatches ? 'Full Name' : null,
-          !emailMatches ? 'Registered Email' : null,
-          !phoneMatches ? 'Mobile Phone' : null
-        ].filter(Boolean) as string[];
-      }
-    }
-
-    if (matchedAdminCombined) {
-      const targetAdmin = matchedAdminCombined;
-      const now = Date.now();
-      localStorage.removeItem(`${STORAGE_KEY}_logged_out`);
-      localStorage.setItem(`${STORAGE_KEY}_last_active_at`, String(now));
-      setLastActiveTimestamp(now);
-      const adminUser: AuthUser = {
-        id: `u-${targetAdmin.id}`,
-        name: targetAdmin.name,
-        email: targetAdmin.email,
-        phone: targetAdmin.phone || '+91 98220 99887',
-        role: 'admin',
-        area: targetAdmin.area || 'Koregaon Park, Pune',
-        bio: targetAdmin.bio || `${targetAdmin.designation} • Social Shuffle Organizer`,
-        avatar: targetAdmin.avatar,
-        designation: targetAdmin.designation,
-        adminRole: 'Super Admin',
-        status: 'Active',
-        joinedDate: targetAdmin.createdAt || '2024-01-01',
-        permissions: ['events', 'attendance', 'crm', 'games', 'broadcasts', 'finance', 'reports', 'settings', 'audit'],
-        authProvider: 'local',
-        loginAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString()
+      return {
+        success: false,
+        message: 'Unable to validate credentials against database. Please try again.'
       };
-      setCurrentUser(adminUser);
-      setRoleState('admin');
-      setShowAuthModal(false);
-      try {
-        localStorage.setItem(`${STORAGE_KEY}_auth_user`, JSON.stringify(adminUser));
-        localStorage.setItem(`${STORAGE_KEY}_session_active`, 'true');
-      } catch {}
-      return { success: true, message: `Welcome back, Admin ${adminUser.name}! (${adminUser.designation})` };
     }
-
-    // Match participant by email, phone, or username
-    const cleanPhone = ident.replace(/[^0-9]/g, '');
-    const matched = participants.find(p => {
-      const pEmail = (p.email || '').trim().toLowerCase();
-      const pPhone = (p.phone || '').replace(/[^0-9]/g, '');
-      const pUsername = (p.username || pEmail.split('@')[0] || '').toLowerCase();
-      return (
-        (pEmail && pEmail === ident) ||
-        (pUsername && pUsername === ident) ||
-        (cleanPhone && pPhone && pPhone === cleanPhone)
-      );
-    });
-
-    if (matched) {
-      // If password provided and participant has a password, verify it
-      if (credentials.password && matched.password && matched.password !== credentials.password) {
-        return { success: false, message: 'Invalid password. Please check your credentials and try again.' };
-      }
-
-      const now = Date.now();
-      localStorage.removeItem(`${STORAGE_KEY}_logged_out`);
-      localStorage.setItem(`${STORAGE_KEY}_last_active_at`, String(now));
-      setLastActiveTimestamp(now);
-      const authUser: AuthUser = {
-        id: `u-${matched.id}`,
-        name: matched.name,
-        email: matched.email,
-        phone: matched.phone,
-        role: 'participant', // STRICT PARTICIPANT ROLE
-        area: matched.area,
-        participantId: matched.id,
-        avatar: matched.avatar,
-        bio: matched.bio,
-        authProvider: 'local',
-        loginAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString()
-      };
-      setCurrentUser(authUser);
-      setRoleState('participant');
-      setCurrentParticipantId(matched.id);
-      setShowAuthModal(false);
-      return { success: true, message: `Welcome back, ${matched.name}!` };
-    }
-
-    return { success: false, message: 'No registered participant found with this username, email, or phone. Please sign up.' };
   };
 
   // --- Email OTP Verification Helpers for Signup ---
@@ -1201,6 +1465,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!data.name.trim() || !data.email.trim() || !data.phone.trim()) {
       return { success: false, message: 'Please provide your full name, email, and phone number.' };
     }
+    if (!data.password || data.password.length < 6) {
+      return { success: false, message: 'Please create a password with at least 6 characters.' };
+    }
 
     const emailClean = data.email.trim().toLowerCase();
     const phoneClean = data.phone.trim();
@@ -1215,77 +1482,68 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     // STRICT ACCESS CONTROL: Registration is strictly for participants only
-    if (emailClean === 'admin@socialshuffle.com' || phoneClean.replace(/[^0-9]/g, '') === '9822011223' || emailClean.includes('admin@')) {
+    const phoneDigitsOnly = phoneClean.replace(/[^0-9]/g, '').slice(-10);
+    if (emailClean.includes('admin@') || phoneDigitsOnly === '9284983072' || adminsList.some(a => a.email?.trim().toLowerCase() === emailClean)) {
       return {
         success: false,
         message: 'Admin accounts cannot be registered from the application. Administrator details are pre-configured in the database. Please sign in instead.'
       };
     }
 
-    if (participants.some(p => p.email.toLowerCase() === emailClean || p.phone.replace(/[^0-9]/g, '') === phoneClean.replace(/[^0-9]/g, ''))) {
-      return { success: false, message: 'An account with this email or phone already exists. Please log in.' };
+    const sanitizedName = sanitizeInput(data.name);
+    const sanitizedArea = sanitizeInput(data.area || 'Koregaon Park') || 'Koregaon Park';
+    const sanitizedBio = sanitizeInput(data.bio || 'Board game lover eager to play!') || 'Board game lover eager to play!';
+
+    // Register via secure backend REST API: saves participant into participants table & salted PBKDF2 credential into user_credentials table
+    const regApiRes = await api.register({
+      ...data,
+      name: sanitizedName,
+      email: emailClean,
+      phone: phoneClean,
+      area: sanitizedArea,
+      bio: sanitizedBio
+    });
+
+    if (!regApiRes || regApiRes.rejected || !(regApiRes.success === true || Boolean(regApiRes.user && regApiRes.token)) || !regApiRes.user || !regApiRes.participant) {
+      return {
+        success: false,
+        message: regApiRes?.message || 'Registration could not be saved to database. Please try again.'
+      };
     }
 
-    const newParticipantId = `p-${Date.now().toString(36)}`;
-    const newUserId = `u-${Date.now().toString(36)}`;
+    const newParticipant = regApiRes.participant;
+    const newAuthUser = regApiRes.user;
+    const newParticipantId = newParticipant.id;
 
-    const newParticipant: Participant = {
-      id: newParticipantId,
-      name: data.name.trim(),
-      email: emailClean,
-      phone: phoneClean,
-      password: data.password || 'shuffler123',
-      username: emailClean.split('@')[0],
-      area: data.area || 'Koregaon Park',
-      avatar: data.avatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(data.name)}`,
-      bio: data.bio || 'Board game lover eager to play!',
-      joinedDate: new Date().toISOString().slice(0, 10),
-      totalEventsAttended: 0,
-      totalRegistrations: 0,
-      gamesPlayedIds: [],
-      venuesVisited: [],
-      totalPaxBrought: 0
-    };
-
-    const newAuthUser: AuthUser = {
-      id: newUserId,
-      name: data.name.trim(),
-      email: emailClean,
-      phone: phoneClean,
-      role: 'participant', // STRICT PARTICIPANT ROLE
-      area: data.area || 'Koregaon Park',
-      participantId: newParticipantId,
-      avatar: newParticipant.avatar,
-      bio: newParticipant.bio,
-      authProvider: 'local',
-      loginAt: new Date().toISOString(),
-      lastActiveAt: new Date().toISOString()
-    };
-
-    // Save to local participants collection
-    setParticipants(prev => [newParticipant, ...prev]);
-
-    // Send to Spring Boot REST API
-    api.register(data).catch(() => {});
-    api.createParticipant(newParticipant).catch(() => {});
+    // Update local participants state with sanitized database record (zero passwords)
+    setParticipants(prev => {
+      const idx = prev.findIndex(p => p.id === newParticipantId);
+      if (idx >= 0) {
+        const updated = [...prev];
+        updated[idx] = newParticipant;
+        return updated;
+      }
+      return [newParticipant, ...prev];
+    });
 
     // Active session initiation
     const now = Date.now();
-    localStorage.removeItem(`${STORAGE_KEY}_logged_out`);
-    localStorage.setItem(`${STORAGE_KEY}_last_active_at`, String(now));
+    persistSessionAuth(newAuthUser, now);
     setLastActiveTimestamp(now);
 
-    // Set current active user to this new participant
+    // Set current active user to this newly registered participant
     setCurrentUser(newAuthUser);
     setRoleState('participant'); // strictly participant view!
     setCurrentParticipantId(newParticipantId);
+    setPendingEventIdForRegistration(null);
     setShowAuthModal(false);
+    navigateToHome();
 
     // Welcome notification
     const welcomeNotif: NotificationItem = {
       id: `notif-welcome-${Date.now()}`,
       title: `Welcome to Social Shuffle, ${data.name}! 🎲`,
-      message: 'Your Shuffler profile is ready! Welcome to Social Shuffle Pune.',
+      message: 'Your Shuffler profile is saved in the database! Welcome to Social Shuffle Pune.',
       type: 'system',
       timestamp: 'Just now',
       read: false
@@ -1300,12 +1558,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     } catch {}
 
-    return { success: true, message: `Welcome to Social Shuffle Pune, ${data.name}!` };
+    return { success: true, message: regApiRes.message || `Welcome to Social Shuffle Pune, ${data.name}!` };
   };
 
   // 1. Google Account Sign-Up:
-  // Fetches all details of that Google account, stores in database/participants collection,
-  // logs user in as participant, and displays participant view!
+  // Verifies Google token on backend, saves into participants + user_credentials database tables, and starts session
   const signUpWithGoogle = async (googleProfile: GoogleUserProfile): Promise<{
     success: boolean;
     message: string;
@@ -1313,101 +1570,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     participant?: Participant;
   }> => {
     const emailClean = googleProfile.email.trim().toLowerCase();
-    const nameClean = googleProfile.name.trim();
-
-    // Check if individual is in admins table
-    const matchedAdmin = checkIsAdmin(emailClean);
-    if (matchedAdmin) {
-      const now = Date.now();
-      localStorage.removeItem(`${STORAGE_KEY}_logged_out`);
-      localStorage.setItem(`${STORAGE_KEY}_last_active_at`, String(now));
-      setLastActiveTimestamp(now);
-
-      const adminUser: AuthUser = {
-        id: `u-${matchedAdmin.id}`,
-        name: matchedAdmin.name,
-        email: matchedAdmin.email,
-        phone: matchedAdmin.phone || googleProfile.phone || '+91 98220 99887',
-        role: 'admin',
-        area: 'Koregaon Park, Pune',
-        avatar: googleProfile.avatar || matchedAdmin.avatar,
-        bio: `${matchedAdmin.designation} • Social Shuffle Organizer`,
-        designation: matchedAdmin.designation,
-        adminRole: 'Super Admin',
-        status: 'Active',
-        joinedDate: matchedAdmin.createdAt || '2024-01-01',
-        permissions: ['events', 'attendance', 'crm', 'games', 'broadcasts', 'finance', 'reports', 'settings', 'audit'],
-        authProvider: 'google',
-        loginAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString()
-      };
-      setCurrentUser(adminUser);
-      setRoleState('admin');
-      setShowAuthModal(false);
-      try {
-        localStorage.setItem(`${STORAGE_KEY}_auth_user`, JSON.stringify(adminUser));
-        localStorage.setItem(`${STORAGE_KEY}_session_active`, 'true');
-      } catch {}
-
-      return {
-        success: true,
-        message: `Welcome back, Admin ${matchedAdmin.name}!`,
-        user: adminUser
-      };
-    }
+    const nameClean = sanitizeInput(googleProfile.name.trim());
 
     try {
-      // 1. Store in backend database via Express REST API
       const backendRes = await api.googleSignUp({
         email: emailClean,
         name: nameClean,
         avatar: googleProfile.avatar,
         phone: googleProfile.phone,
         area: googleProfile.area,
-        googleId: googleProfile.googleId
+        googleId: googleProfile.googleId,
+        accessToken: googleProfile.accessToken,
+        idToken: googleProfile.idToken,
+        firebaseIdToken: googleProfile.firebaseIdToken
       });
 
-      let participantObj: Participant;
-      let authUser: AuthUser;
-
-      if (backendRes && backendRes.success && backendRes.participant && backendRes.user) {
-        participantObj = backendRes.participant;
-        authUser = backendRes.user;
-      } else {
-        // Fallback local participant object
-        const pId = `p-google-${Date.now().toString(36)}`;
-        participantObj = {
-          id: pId,
-          name: nameClean,
-          email: emailClean,
-          phone: googleProfile.phone || '+91 98220 ' + Math.floor(10000 + Math.random() * 90000),
-          area: googleProfile.area || 'Koregaon Park',
-          avatar: googleProfile.avatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(nameClean)}`,
-          bio: 'Pune board gamer • Connected via Google Account',
-          joinedDate: new Date().toISOString().slice(0, 10),
-          totalEventsAttended: 0,
-          totalRegistrations: 0,
-          gamesPlayedIds: [],
-          venuesVisited: [],
-          totalPaxBrought: 0
-        };
-        authUser = {
-          id: `u-${pId}`,
-          name: nameClean,
-          email: emailClean,
-          phone: participantObj.phone,
-          role: 'participant', // STRICT PARTICIPANT ROLE
-          area: participantObj.area,
-          participantId: pId,
-          avatar: participantObj.avatar,
-          bio: participantObj.bio,
-          authProvider: 'google',
-          loginAt: new Date().toISOString(),
-          lastActiveAt: new Date().toISOString()
+      if (!backendRes || !(backendRes.success === true || Boolean(backendRes.user && backendRes.token)) || !backendRes.user) {
+        return {
+          success: false,
+          message: backendRes?.message || 'Unable to save Google registration to database.'
         };
       }
 
-      // Add to participants array in local state & localStorage
+      if (backendRes.user.role === 'admin') {
+        const now = Date.now();
+        setLastActiveTimestamp(now);
+        persistSessionAuth(backendRes.user, now);
+        setCurrentUser(backendRes.user);
+        setRoleState('admin');
+        setPendingEventIdForRegistration(null);
+        setShowAuthModal(false);
+        navigateToHome();
+
+        return {
+          success: true,
+          message: backendRes.message || `Welcome back, Admin ${backendRes.user.name}!`,
+          user: backendRes.user
+        };
+      }
+
+      if (!backendRes.participant) {
+        return {
+          success: false,
+          message: 'Participant profile could not be saved to database.'
+        };
+      }
+
+      const participantObj = backendRes.participant;
+      const authUser = backendRes.user;
+
       setParticipants(prev => {
         const idx = prev.findIndex(p => p.email.trim().toLowerCase() === emailClean);
         if (idx >= 0) {
@@ -1418,7 +1629,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return [participantObj, ...prev];
       });
 
-      // Record in local registered Google emails store
       try {
         const storedList: string[] = JSON.parse(localStorage.getItem('social_shuffle_registered_google_emails') || '[]');
         if (!storedList.includes(emailClean)) {
@@ -1427,16 +1637,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       } catch {}
 
-      // Active session initiation
       const now = Date.now();
-      localStorage.removeItem(`${STORAGE_KEY}_logged_out`);
-      localStorage.setItem(`${STORAGE_KEY}_last_active_at`, String(now));
+      persistSessionAuth(authUser, now);
       setLastActiveTimestamp(now);
 
       setCurrentUser(authUser);
       setRoleState('participant');
       setCurrentParticipantId(participantObj.id);
+      setPendingEventIdForRegistration(null);
       setShowAuthModal(false);
+      navigateToHome();
 
       try {
         confetti({
@@ -1472,11 +1682,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // 2. Continue with Google:
-  // User selects an account from the list of logged in Google accounts in browser or device,
-  // backend checks if same account is used for sign up:
-  // If YES: allow login and show participant view
-  // If NO: show "Username not registered" and redirect them to Register participant
+  // 2. Continue with Google (Strictly Validated Against Database Tables):
   const continueWithGoogle = async (googleProfile: GoogleUserProfile): Promise<{
     success: boolean;
     message: string;
@@ -1486,83 +1692,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }> => {
     const emailClean = googleProfile.email.trim().toLowerCase();
 
-    // 1. Identify logged in individual against database admins table:
-    const matchedAdmin = checkIsAdmin(emailClean);
-    if (matchedAdmin) {
-      const now = Date.now();
-      localStorage.removeItem(`${STORAGE_KEY}_logged_out`);
-      localStorage.setItem(`${STORAGE_KEY}_last_active_at`, String(now));
-      setLastActiveTimestamp(now);
-
-      const adminUser: AuthUser = {
-        id: `u-${matchedAdmin.id}`,
-        name: matchedAdmin.name,
-        email: matchedAdmin.email,
-        phone: matchedAdmin.phone || googleProfile.phone || '+91 98220 99887',
-        role: 'admin',
-        area: 'Koregaon Park, Pune',
-        avatar: googleProfile.avatar || matchedAdmin.avatar,
-        bio: matchedAdmin.bio || `${matchedAdmin.designation} • Social Shuffle Organizer`,
-        designation: matchedAdmin.designation,
-        adminRole: 'Super Admin',
-        status: 'Active',
-        joinedDate: matchedAdmin.createdAt || '2024-01-01',
-        permissions: ['events', 'attendance', 'crm', 'games', 'broadcasts', 'finance', 'reports', 'settings', 'audit'],
-        authProvider: 'google',
-        loginAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString()
-      };
-      setCurrentUser(adminUser);
-      setRoleState('admin');
-      setShowAuthModal(false);
-      try {
-        localStorage.setItem(`${STORAGE_KEY}_auth_user`, JSON.stringify(adminUser));
-        localStorage.setItem(`${STORAGE_KEY}_session_active`, 'true');
-      } catch {}
-
-      try {
-        confetti({
-          particleCount: 100,
-          spread: 80,
-          origin: { y: 0.6 }
-        });
-      } catch {}
-
-      return {
-        success: true,
-        message: `Welcome back, Admin ${matchedAdmin.name}!`,
-        user: adminUser
-      };
-    }
-
     try {
-      // Query Express backend database to verify if account was used for sign-up
-      const backendRes = await api.googleLoginCheck(emailClean);
+      const backendRes = await api.googleLoginCheck({
+        email: emailClean,
+        name: googleProfile.name,
+        avatar: googleProfile.avatar,
+        googleId: googleProfile.googleId,
+        accessToken: googleProfile.accessToken,
+        idToken: googleProfile.idToken,
+        firebaseIdToken: googleProfile.firebaseIdToken
+      });
 
-      if (!backendRes || !backendRes.success) {
-        // Backend confirms account is not registered
-        // Double check local fallback
-        const storedList: string[] = JSON.parse(localStorage.getItem('social_shuffle_registered_google_emails') || '[]');
-        const isLocallyRegistered = storedList.includes(emailClean);
-
-        if (!isLocallyRegistered) {
+      if (!backendRes || !(backendRes.success === true || Boolean(backendRes.user && backendRes.token)) || !backendRes.user) {
+        if (backendRes?.code === 'USER_NOT_REGISTERED') {
           return {
             success: false,
             code: 'USER_NOT_REGISTERED',
             message: 'Username not registered'
           };
         }
+        return {
+          success: false,
+          code: backendRes?.code || 'GOOGLE_VERIFICATION_FAILED',
+          message: backendRes?.message || 'Could not verify your Google account against database.'
+        };
       }
 
-      // Account IS registered!
-      let participantObj: Participant | undefined = backendRes?.participant;
-      let authUser: AuthUser | undefined = backendRes?.user;
+      if (backendRes.user.role === 'admin') {
+        const now = Date.now();
+        persistSessionAuth(backendRes.user, now);
+        setLastActiveTimestamp(now);
+        setCurrentUser(backendRes.user);
+        setRoleState('admin');
+        setPendingEventIdForRegistration(null);
+        setShowAuthModal(false);
+        navigateToHome();
 
-      if (!participantObj) {
-        participantObj = participants.find(p => p.email.trim().toLowerCase() === emailClean);
+        try {
+          confetti({ particleCount: 100, spread: 80, origin: { y: 0.6 } });
+        } catch {}
+
+        return {
+          success: true,
+          message: backendRes.message || `Welcome back, Admin ${backendRes.user.name}!`,
+          user: backendRes.user
+        };
       }
 
-      if (!participantObj) {
+      if (!backendRes.participant) {
         return {
           success: false,
           code: 'USER_NOT_REGISTERED',
@@ -1570,40 +1747,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
 
-      if (!authUser) {
-        authUser = {
-          id: `u-${participantObj.id}`,
-          name: participantObj.name,
-          email: participantObj.email,
-          phone: participantObj.phone,
-          role: 'participant', // STRICT PARTICIPANT ROLE
-          area: participantObj.area,
-          participantId: participantObj.id,
-          avatar: googleProfile.avatar || participantObj.avatar,
-          bio: participantObj.bio,
-          authProvider: 'google',
-          loginAt: new Date().toISOString(),
-          lastActiveAt: new Date().toISOString()
-        };
-      }
+      const participantObj = backendRes.participant;
+      const authUser = backendRes.user;
 
-      // Sync participant to local state if needed
       setParticipants(prev => {
-        if (!prev.some(p => p.id === participantObj!.id)) {
-          return [participantObj!, ...prev];
+        const idx = prev.findIndex(p => p.id === participantObj.id);
+        if (idx >= 0) {
+          const updated = [...prev];
+          updated[idx] = participantObj;
+          return updated;
         }
-        return prev;
+        return [participantObj, ...prev];
       });
 
       const now = Date.now();
-      localStorage.removeItem(`${STORAGE_KEY}_logged_out`);
-      localStorage.setItem(`${STORAGE_KEY}_last_active_at`, String(now));
+      persistSessionAuth(authUser, now);
       setLastActiveTimestamp(now);
 
       setCurrentUser(authUser);
       setRoleState('participant');
       setCurrentParticipantId(participantObj.id);
+      setPendingEventIdForRegistration(null);
       setShowAuthModal(false);
+      navigateToHome();
 
       try {
         confetti({
@@ -1635,23 +1801,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       name: 'Parimal Shete',
       avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=160&q=80',
       area: 'Koregaon Park',
-      phone: '+91 98220 99887'
+      phone: '+91 92849 83072'
     };
     return continueWithGoogle(profile);
   };
 
   const logout = () => {
     setCurrentUser(null);
-    localStorage.removeItem(`${STORAGE_KEY}_auth_user`);
-    localStorage.removeItem(`${STORAGE_KEY}_session_active`);
-    localStorage.removeItem(`${STORAGE_KEY}_last_active_at`);
+    setCurrentParticipantId('');
+    setReportsList([]);
+    setAuditLogs([]);
+    setVolunteersList([]);
+    setTrackedVolunteers([]);
+    setRegistrations([]);
+    clearAuthStorage();
     localStorage.setItem(`${STORAGE_KEY}_logged_out`, 'true');
+    localStorage.setItem(`${STORAGE_KEY}_logged_out_at`, String(Date.now()));
+    api.logout().catch(() => {});
+    signOutGoogle().catch(() => {});
     setRoleState('participant');
   };
 
 
 
-  // Helper to add audit log
+  // Helper to add audit log & persist immediately for admin sessions
   const logAudit = (action: string, target: string, details: string) => {
     const newLog: AuditLog = {
       id: `log-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
@@ -1668,6 +1841,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
     };
     setAuditLogs(prev => [newLog, ...prev]);
+    if (isAdminUser && getSessionAuthToken()) {
+      api.createAuditLog(newLog).catch(() => {});
+    }
   };
 
   // Toggle offline attendance mode
@@ -1701,6 +1877,101 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
+  const SEAT_FILL_MILESTONES = [25, 50, 90, 100] as const;
+
+  const pushDeduplicatedNotification = (item: NotificationItem) => {
+    setNotifications(prev => {
+      if (prev.some(n => n.id === item.id)) return prev;
+      return [item, ...prev];
+    });
+  };
+
+  const triggerNewEventPublishedNotification = (event: ShuffleEvent) => {
+    const status = (event.status || 'upcoming').toLowerCase();
+    if (!['upcoming', 'active', 'published'].includes(status)) return;
+    const details = [
+      event.date || 'Upcoming weekend',
+      event.time ? `· ${event.time}` : '',
+      event.venue ? `at ${event.venue}` : '',
+      event.area ? `(${event.area})` : ''
+    ]
+      .filter(Boolean)
+      .join(' ');
+    pushDeduplicatedNotification({
+      id: `notif-pub-evt-${event.id}`,
+      title: `New Event Published: ${event.title}`,
+      message: `${details}. Grab your seat before tables fill up!`,
+      type: 'event',
+      userId: 'role:participant',
+      targetRole: 'participant',
+      eventId: event.id,
+      channel: 'in_app',
+      timestamp: 'Just now',
+      read: false
+    });
+  };
+
+  const triggerNewLibraryGameNotification = (game: Game) => {
+    if (!game.name?.trim()) return;
+    const meta = [game.category, game.players, game.duration].filter(Boolean).join(' · ');
+    pushDeduplicatedNotification({
+      id: `notif-lib-game-${game.id}`,
+      title: `New Game in Library: ${game.name.trim()}`,
+      message: `${game.name.trim()}${meta ? ` (${meta})` : ''} has been added to the Social Shuffle library. Try it at our next meetup!`,
+      type: 'library',
+      userId: 'role:participant',
+      targetRole: 'participant',
+      channel: 'in_app',
+      timestamp: 'Just now',
+      read: false
+    });
+  };
+
+  const checkAndTriggerSeatMilestone = (
+    event: ShuffleEvent | undefined,
+    previousSeats: number,
+    newSeats: number
+  ) => {
+    if (!event || !event.capacity || event.capacity <= 0 || newSeats <= previousSeats) return;
+    const prevPct = (previousSeats / event.capacity) * 100;
+    const newPct = (newSeats / event.capacity) * 100;
+
+    let highestCrossed: number | null = null;
+    for (const milestone of SEAT_FILL_MILESTONES) {
+      if (newPct >= milestone && prevPct < milestone) {
+        highestCrossed = milestone;
+      }
+    }
+    if (highestCrossed === null) return;
+
+    const roundedPct = Math.min(100, Math.round(newPct));
+    const title =
+      highestCrossed >= 100
+        ? `100% Seats Filled (Sold Out): ${event.title}`
+        : `${highestCrossed}% Seats Filled: ${event.title}`;
+    const suffix =
+      highestCrossed >= 100
+        ? ' All spots are booked!'
+        : highestCrossed >= 90
+          ? ' Almost sold out!'
+          : highestCrossed >= 50
+            ? ' Halfway full!'
+            : '';
+
+    pushDeduplicatedNotification({
+      id: `notif-admin-seat-${event.id}-${highestCrossed}`,
+      title,
+      message: `${newSeats}/${event.capacity} seats (${roundedPct}%) are now booked for ${event.title}${event.venue ? ` at ${event.venue}` : ''}${event.date ? ` (${event.date})` : ''}.${suffix}`,
+      type: 'admin_capacity',
+      userId: 'role:admin',
+      targetRole: 'admin',
+      eventId: event.id,
+      channel: 'dual',
+      timestamp: 'Just now',
+      read: false
+    });
+  };
+
   // Register for Event (Participant view workflow -> Critical: directly adds to event attendance list)
   const registerForEvent = (
     eventId: string,
@@ -1723,6 +1994,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (existing) {
       return { success: false, message: 'You are already registered for this event!', registration: existing };
     }
+
+    const previousSeatsFilled = registrations
+      .filter(r => r.eventId === eventId && r.attendanceStatus !== 'Cancelled')
+      .reduce((sum, r) => sum + (r.paxCount || 1), 0);
 
     const regId = `reg-${event.number}-${Date.now().toString().slice(-4)}`;
     const nowStr = new Date().toISOString().replace('T', ' ').slice(0, 16);
@@ -1754,6 +2029,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setRegistrations(prev => [newRegistration, ...prev]);
+
+    // Trigger admin seat capacity milestone notification (25%, 50%, 90%, 100%)
+    checkAndTriggerSeatMilestone(event, previousSeatsFilled, previousSeatsFilled + (newRegistration.paxCount || 1));
 
     // Update participant stats
     setParticipants(prev =>
@@ -1800,12 +2078,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // ignore in test environments
     }
 
-    // Immediately sync new registration to backend database & dispatch real email pass with QR code
+    // Sync new registration to backend database (POST /api/registrations dispatches the confirmation email automatically)
     api.createRegistration(newRegistration).catch(err => {
       console.warn('[AppContext] Database registration sync failed:', err);
-    });
-    api.sendRegistrationConfirmationEmail(newRegistration.id, newRegistration, event).catch(err => {
-      console.warn('[AppContext] Email pass dispatch failed:', err);
     });
 
     return {
@@ -1872,6 +2147,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setRegistrations(prev => prev.map(r => (r.id === reg.id ? updatedReg : r)));
+
+    // Persist check-in immediately to backend database (SQLite + Supabase PostgreSQL)
+    api.updateAttendance(reg.id, 'Checked In')
+      .then(serverReg => {
+        if (serverReg) {
+          setRegistrations(prev => prev.map(r => (r.id === reg.id ? serverReg : r)));
+        }
+      })
+      .catch(() => {});
 
     // Update participant stats
     setParticipants(prev =>
@@ -1966,6 +2250,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRegistrations(prev =>
       prev.map(r => (r.id === registrationId ? { ...r, attendanceStatus: 'Cancelled' } : r))
     );
+    api.cancelRegistrationStatus(registrationId).catch(() => {});
 
     logAudit('Registration Cancelled', reg.participantName, `Cancelled registration ${reg.id} for event ${reg.eventId}`);
   };
@@ -2020,6 +2305,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return p;
       })
     );
+
+    // Persist immediately to database
+    api.updateAttendance(registrationId, status).catch(() => {});
 
     // Handle offline queue
     if (isOfflineMode) {
@@ -2091,6 +2379,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
 
+    api.toggleGamePlayed(registrationId, gameId).catch(() => {});
+
     logAudit(
       'Game Play Recorded',
       reg.participantName,
@@ -2139,6 +2429,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
 
+    api.updateRegistrationGames(registrationId, newGameIds).catch(() => {});
+
     logAudit(
       'Participant Logged Games',
       reg.participantName,
@@ -2150,12 +2442,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRegistrations(prev =>
       prev.map(r => (r.id === registrationId ? { ...r, notes } : r))
     );
+    api.updateRegistration(registrationId, { notes }).catch(() => {});
   };
 
   const updatePaymentStatus = (registrationId: string, paymentStatus: PaymentStatus) => {
     setRegistrations(prev =>
       prev.map(r => (r.id === registrationId ? { ...r, paymentStatus } : r))
     );
+    api.updatePayment(registrationId, paymentStatus).catch(() => {});
     const reg = registrations.find(r => r.id === registrationId);
     if (reg) {
       logAudit('Payment Status Changed', reg.participantName, `Changed to ${paymentStatus}`);
@@ -2163,14 +2457,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addGuestToRegistration = (registrationId: string, guest: GuestInfo) => {
+    let computedGuests: GuestInfo[] = [];
     setRegistrations(prev =>
       prev.map(r => {
         if (r.id === registrationId) {
-          const newGuests = [...r.guests, guest];
+          computedGuests = [...r.guests, guest];
           return {
             ...r,
-            guests: newGuests,
-            paxCount: newGuests.length + 1
+            guests: computedGuests,
+            paxCount: computedGuests.length + 1
           };
         }
         return r;
@@ -2179,6 +2474,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const reg = registrations.find(r => r.id === registrationId);
     if (reg) {
+      const nextGuests = computedGuests.length > 0 ? computedGuests : [...reg.guests, guest];
+      api.updateRegistration(registrationId, {
+        guests: nextGuests,
+        paxCount: nextGuests.length + 1
+      }).catch(() => {});
+
       setParticipants(prev =>
         prev.map(p => {
           if (p.id === reg.participantId) {
@@ -2203,55 +2504,114 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       area: string;
       paxCount: number;
       paymentStatus: PaymentStatus;
+      guests?: GuestInfo[];
+      amountPaid?: number;
       notes?: string;
     }
-  ) => {
+  ): Registration => {
     let participant = detectDuplicate(data.email, data.phone, data.name);
+    let isOptimisticNewParticipant = false;
     if (!participant) {
-      participant = addParticipant({
-        name: data.name,
-        email: data.email,
-        phone: data.phone,
+      isOptimisticNewParticipant = true;
+      participant = {
+        id: `p-walkin-${Date.now().toString(36)}`,
+        name: data.name.trim(),
+        email: data.email.trim(),
+        phone: data.phone.trim(),
         area: data.area,
-        bio: 'Pune Shuffler'
-      });
+        bio: 'Pune Shuffler',
+        joinedDate: new Date().toISOString().slice(0, 10),
+        totalEventsAttended: 0,
+        totalRegistrations: 0,
+        gamesPlayedIds: [],
+        venuesVisited: [],
+        totalPaxBrought: 0
+      };
+      setParticipants(prev => [participant!, ...prev]);
     }
 
+    const tempParticipantId = participant.id;
+    const event = events.find(e => e.id === eventId);
+    const calculatedAmount = data.amountPaid ?? (Math.max(1, data.paxCount) * (event?.ticketPrice || 250));
+    const regId = `reg-walkin-${Date.now().toString(36)}`;
+    const qrToken = `SS-REG-${regId}`;
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(qrToken)}`;
+    const cleanGuests = (data.guests || []).filter(g => g.name && g.name.trim().length > 0);
+
     const newReg: Registration = {
-      id: `reg-walkin-${Date.now()}`,
+      id: regId,
       eventId,
-      participantId: participant.id,
-      participantName: data.name,
-      participantEmail: data.email,
-      participantPhone: data.phone,
+      participantId: tempParticipantId,
+      participantName: data.name.trim(),
+      participantEmail: data.email.trim(),
+      participantPhone: data.phone.trim(),
       participantArea: data.area,
-      paxCount: data.paxCount,
-      guests: [],
+      paxCount: Math.max(1, data.paxCount),
+      guests: cleanGuests,
       paymentStatus: data.paymentStatus,
       attendanceStatus: 'Checked In',
       checkInTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       gamesPlayed: [],
       notes: data.notes || 'Walk-in registration at venue',
-      registeredAt: new Date().toISOString()
+      registeredAt: new Date().toISOString(),
+      qrCodeToken: qrToken,
+      qrCodeUrl: qrUrl,
+      amountPaid: calculatedAmount
     };
 
+    const previousSeatsFilled = registrations
+      .filter(r => r.eventId === eventId && r.attendanceStatus !== 'Cancelled')
+      .reduce((sum, r) => sum + (r.paxCount || 1), 0);
+
     setRegistrations(prev => [newReg, ...prev]);
+    checkAndTriggerSeatMilestone(event, previousSeatsFilled, previousSeatsFilled + newReg.paxCount);
 
     setParticipants(prev =>
       prev.map(p => {
-        if (p.id === participant.id) {
+        if (p.id === tempParticipantId) {
           return {
             ...p,
             totalEventsAttended: p.totalEventsAttended + 1,
             totalRegistrations: p.totalRegistrations + 1,
-            totalPaxBrought: p.totalPaxBrought + (data.paxCount - 1)
+            totalPaxBrought: p.totalPaxBrought + Math.max(0, newReg.paxCount - 1)
           };
         }
         return p;
       })
     );
 
-    logAudit('Walk-in Registered', data.name, `Walk-in (${data.paxCount} pax) for event ${eventId}`);
+    api.addWalkIn(eventId, {
+      name: newReg.participantName,
+      phone: newReg.participantPhone,
+      email: newReg.participantEmail,
+      area: newReg.participantArea,
+      paxCount: newReg.paxCount,
+      paymentStatus: newReg.paymentStatus,
+      guests: cleanGuests,
+      amountPaid: calculatedAmount,
+      notes: newReg.notes
+    })
+      .then(serverReg => {
+        if (serverReg && serverReg.id) {
+          setRegistrations(prev =>
+            prev.map(r => (r.id === regId ? { ...r, ...serverReg, guests: serverReg.guests?.length ? serverReg.guests : r.guests } : r))
+          );
+          if (isOptimisticNewParticipant && serverReg.participantId && serverReg.participantId !== tempParticipantId) {
+            setParticipants(prev =>
+              prev.map(p => (p.id === tempParticipantId ? { ...p, id: serverReg.participantId } : p))
+            );
+          }
+        }
+      })
+      .catch(err => {
+        console.warn('[API] Background sync for walk-in registration failed:', err);
+      });
+
+    const guestSummary = cleanGuests.length > 0
+      ? ` + Guests: ${cleanGuests.map(g => g.name).join(', ')}`
+      : '';
+    logAudit('Walk-in Registered', newReg.participantName, `Walk-in (${newReg.paxCount} pax${guestSummary}) • ₹${calculatedAmount} (${newReg.paymentStatus}) marked Checked In for event ${eventId}`);
+    return newReg;
   };
 
   // Events CRUD
@@ -2259,25 +2619,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextNumber = eventData.number ?? (Math.max(...events.map(e => e.number), 0) + 1);
     const newEvent: ShuffleEvent = {
       ...eventData,
-      id: eventData.id || `ev-${nextNumber}`,
+      id: eventData.id || `ev-${nextNumber}-${Date.now().toString(36).slice(-4)}`,
       number: nextNumber
     };
 
     setEvents(prev => [newEvent, ...prev]);
+    triggerNewEventPublishedNotification(newEvent);
+    api.createEvent(newEvent)
+      .then(saved => {
+        if (saved) setEvents(prev => prev.map(e => (e.id === newEvent.id ? saved : e)));
+      })
+      .catch(() => {});
     logAudit('Event Created', newEvent.title, `Venue: ${newEvent.venue}, Capacity: ${newEvent.capacity}`);
     return newEvent;
   };
 
   const editEvent = (id: string, updates: Partial<ShuffleEvent>) => {
+    const existing = events.find(e => e.id === id);
+    const wasPublished = existing ? ['upcoming', 'active', 'published'].includes((existing.status || '').toLowerCase()) : false;
     setEvents(prev => prev.map(e => (e.id === id ? { ...e, ...updates } : e)));
-    const ev = events.find(e => e.id === id);
-    if (ev) {
-      logAudit('Event Edited', ev.title, `Updated fields`);
+    if (existing && !wasPublished && updates.status && ['upcoming', 'active', 'published'].includes(updates.status.toLowerCase())) {
+      triggerNewEventPublishedNotification({ ...existing, ...updates });
+    }
+    api.updateEvent(id, updates)
+      .then(saved => {
+        if (saved) setEvents(prev => prev.map(e => (e.id === id ? saved : e)));
+      })
+      .catch(() => {});
+    if (existing) {
+      logAudit('Event Edited', existing.title, `Updated fields`);
     }
   };
 
   const archiveEvent = (id: string) => {
     setEvents(prev => prev.map(e => (e.id === id ? { ...e, status: 'archived' } : e)));
+    api.updateEvent(id, { status: 'archived' }).catch(() => {});
     const ev = events.find(e => e.id === id);
     if (ev) {
       logAudit('Event Archived', ev.title, `Status set to archived`);
@@ -2289,17 +2665,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!source) throw new Error('Source event not found');
 
     const nextNumber = Math.max(...events.map(e => e.number), 0) + 1;
+    const dupId = `ev-${nextNumber}-${Date.now().toString(36).slice(-4)}`;
     const duplicated: ShuffleEvent = {
       ...source,
-      id: `ev-${nextNumber}`,
+      id: dupId,
       number: nextNumber,
       title: source.title.replace(/#\d+/, `#${nextNumber}`),
       status: 'upcoming'
     };
 
     setEvents(prev => [duplicated, ...prev]);
+    triggerNewEventPublishedNotification(duplicated);
+    api.duplicateEvent(id, dupId)
+      .then(saved => {
+        if (saved) setEvents(prev => prev.map(e => (e.id === dupId ? saved : e)));
+      })
+      .catch(() => {});
     logAudit('Event Duplicated', duplicated.title, `Cloned from #${source.number}`);
     return duplicated;
+  };
+
+  const deleteEvent = (id: string) => {
+    const ev = events.find(e => e.id === id);
+    setEvents(prev => prev.filter(e => e.id !== id));
+    setRegistrations(prev => prev.filter(r => r.eventId !== id));
+    api.deleteEvent(id).catch(() => {});
+    if (ev) {
+      logAudit('Event Deleted', ev.title, `Removed event #${ev.number}`);
+    }
   };
 
   // Games Management
@@ -2310,11 +2703,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       playsCount: 0
     };
     setGames(prev => [newGame, ...prev]);
+    triggerNewLibraryGameNotification(newGame);
+    api.createGame(newGame)
+      .then(saved => {
+        if (saved) setGames(prev => prev.map(g => (g.id === newGame.id ? saved : g)));
+      })
+      .catch(() => {});
     logAudit('Game Added', newGame.name, `Category: ${newGame.category}, Difficulty: ${newGame.difficulty}`);
   };
 
   const editGame = (id: string, updates: Partial<Game>) => {
     setGames(prev => prev.map(g => (g.id === id ? { ...g, ...updates } : g)));
+    api.updateGame(id, updates)
+      .then(saved => {
+        if (saved) setGames(prev => prev.map(g => (g.id === id ? saved : g)));
+      })
+      .catch(() => {});
     const g = games.find(item => item.id === id);
     if (g) {
       logAudit('Game Edited', g.name, `Updated game details`);
@@ -2325,15 +2729,327 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setGames(prev =>
       prev.map(g => (g.id === id ? { ...g, active: !g.active } : g))
     );
+    api.toggleGameActive(id).catch(() => {});
   };
 
-  // Participant CRM
+  const deleteGame = (id: string) => {
+    const gm = games.find(g => g.id === id);
+    setGames(prev => prev.filter(g => g.id !== id));
+    api.deleteGame(id).catch(() => {});
+    if (gm) {
+      logAudit('Game Deleted', gm.name, `Removed game from library`);
+    }
+  };
+
+  // Participant CRM & Gaming Passport
   const updateParticipant = (id: string, updates: Partial<Participant>) => {
     setParticipants(prev => prev.map(p => (p.id === id ? { ...p, ...updates } : p)));
+    api.updateParticipant(id, updates)
+      .then(saved => {
+        if (saved) {
+          setParticipants(prev =>
+            prev.map(p => (p.id === id ? mergeParticipantWithPassportCache({ ...p, ...saved }) : p))
+          );
+        }
+      })
+      .catch(() => {});
     const p = participants.find(item => item.id === id);
     if (p) {
       logAudit('Participant Profile Updated', p.name, `Updated profile details`);
     }
+  };
+
+  const addConqueredGame = (entry: {
+    name: string;
+    genre: string;
+    players: string;
+    duration: string;
+    datePlayed: string;
+    notes?: string;
+    libraryGameId?: string;
+  }): ConqueredGameEntry => {
+    const cleanName = entry.name.trim();
+    const matchedLib =
+      (entry.libraryGameId ? games.find(g => g.id === entry.libraryGameId) : undefined) ||
+      matchLibraryGame(cleanName, games);
+
+    const newEntry: ConqueredGameEntry = {
+      id: `cg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      name: matchedLib ? matchedLib.name : cleanName,
+      genre: (entry.genre || matchedLib?.category || 'Strategy').trim(),
+      players: (entry.players || matchedLib?.players || '2-4 Players').trim(),
+      duration: (entry.duration || matchedLib?.duration || '45-60 mins').trim(),
+      datePlayed: entry.datePlayed || new Date().toISOString().slice(0, 10),
+      notes: entry.notes?.trim() || '',
+      libraryGameId: matchedLib?.id,
+      source: matchedLib ? 'social_shuffle' : 'outside',
+      createdAt: new Date().toISOString()
+    };
+
+    const targetId = currentParticipant.id;
+    const existingList = Array.isArray(currentParticipant.conqueredGames) ? currentParticipant.conqueredGames : [];
+    const nextConquered = [newEntry, ...existingList];
+
+    const playedSet = new Set(currentParticipant.gamesPlayedIds || []);
+    if (matchedLib) {
+      playedSet.add(matchedLib.id);
+    }
+    const nextPlayedIds = Array.from(playedSet);
+
+    writePassportCache(targetId, nextConquered, nextPlayedIds);
+
+    setParticipants(prev => {
+      const existsInState = prev.some(p => p.id === targetId);
+      if (!existsInState) {
+        return [
+          {
+            ...currentParticipant,
+            conqueredGames: nextConquered,
+            gamesPlayedIds: nextPlayedIds
+          },
+          ...prev
+        ];
+      }
+      return prev.map(p =>
+        p.id === targetId
+          ? { ...p, conqueredGames: nextConquered, gamesPlayedIds: nextPlayedIds }
+          : p
+      );
+    });
+
+    if (matchedLib && !currentParticipant.gamesPlayedIds.includes(matchedLib.id)) {
+      setGames(prev =>
+        prev.map(g => (g.id === matchedLib.id ? { ...g, playsCount: (g.playsCount || 0) + 1 } : g))
+      );
+    }
+
+    api.updateParticipant(targetId, {
+      conqueredGames: nextConquered,
+      gamesPlayedIds: nextPlayedIds
+    }).catch(() => {});
+
+    logAudit(
+      'Passport Game Conquered',
+      currentParticipant.name,
+      `Logged ${newEntry.name} (${newEntry.source === 'social_shuffle' ? 'Social Shuffle Library' : 'Outside Library'})`
+    );
+
+    return newEntry;
+  };
+
+  const addConqueredGamesBulk = (
+    entries: Array<{
+      name: string;
+      genre?: string;
+      players?: string;
+      duration?: string;
+      datePlayed?: string;
+      notes?: string;
+      libraryGameId?: string;
+    }>
+  ): { addedCount: number; skippedCount: number; addedEntries: ConqueredGameEntry[] } => {
+    const targetId = currentParticipant.id;
+    const existingList = Array.isArray(currentParticipant.conqueredGames)
+      ? currentParticipant.conqueredGames
+      : [];
+    const existingPlayedIds = new Set(currentParticipant.gamesPlayedIds || []);
+
+    const seenNormNames = new Set<string>();
+    const seenLibraryIds = new Set<string>();
+
+    existingList.forEach(item => {
+      const norm = normalizeGameTitle(item.name);
+      if (norm) seenNormNames.add(norm);
+      if (item.libraryGameId) seenLibraryIds.add(item.libraryGameId);
+    });
+
+    existingPlayedIds.forEach(gid => {
+      seenLibraryIds.add(gid);
+      const libGame = games.find(g => g.id === gid);
+      if (libGame) {
+        const norm = normalizeGameTitle(libGame.name);
+        if (norm) seenNormNames.add(norm);
+      }
+    });
+
+    const nowIso = new Date().toISOString();
+    const todayIso = nowIso.slice(0, 10);
+    const addedEntries: ConqueredGameEntry[] = [];
+    const newlyPlayedLibIds = new Set<string>();
+    let skippedCount = 0;
+
+    entries.forEach((entry, idx) => {
+      const cleanName = (entry.name || '').trim();
+      if (!cleanName) return;
+
+      const matchedLib =
+        (entry.libraryGameId ? games.find(g => g.id === entry.libraryGameId) : undefined) ||
+        matchLibraryGame(cleanName, games);
+
+      const canonicalName = matchedLib ? matchedLib.name : cleanName;
+      const normKey = normalizeGameTitle(canonicalName);
+
+      if (
+        !normKey ||
+        seenNormNames.has(normKey) ||
+        (matchedLib && seenLibraryIds.has(matchedLib.id))
+      ) {
+        skippedCount++;
+        return;
+      }
+
+      seenNormNames.add(normKey);
+      if (matchedLib) {
+        seenLibraryIds.add(matchedLib.id);
+        if (!existingPlayedIds.has(matchedLib.id)) {
+          newlyPlayedLibIds.add(matchedLib.id);
+        }
+      }
+
+      addedEntries.push({
+        id: `cg-${Date.now().toString(36)}-${idx.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        name: canonicalName,
+        genre: (entry.genre || matchedLib?.category || 'Strategy').trim(),
+        players: (entry.players || matchedLib?.players || '2-4 Players').trim(),
+        duration: (entry.duration || matchedLib?.duration || '45-60 mins').trim(),
+        datePlayed: entry.datePlayed || todayIso,
+        notes: entry.notes?.trim() || '',
+        libraryGameId: matchedLib?.id,
+        source: matchedLib ? 'social_shuffle' : 'outside',
+        createdAt: nowIso
+      });
+    });
+
+    if (addedEntries.length === 0) {
+      return { addedCount: 0, skippedCount, addedEntries: [] };
+    }
+
+    const nextConquered = [...addedEntries, ...existingList];
+    const nextPlayedSet = new Set(existingPlayedIds);
+    addedEntries.forEach(item => {
+      if (item.libraryGameId) nextPlayedSet.add(item.libraryGameId);
+    });
+    const nextPlayedIds = Array.from(nextPlayedSet);
+
+    writePassportCache(targetId, nextConquered, nextPlayedIds);
+
+    setParticipants(prev => {
+      const existsInState = prev.some(p => p.id === targetId);
+      if (!existsInState) {
+        return [
+          {
+            ...currentParticipant,
+            conqueredGames: nextConquered,
+            gamesPlayedIds: nextPlayedIds
+          },
+          ...prev
+        ];
+      }
+      return prev.map(p =>
+        p.id === targetId
+          ? { ...p, conqueredGames: nextConquered, gamesPlayedIds: nextPlayedIds }
+          : p
+      );
+    });
+
+    if (newlyPlayedLibIds.size > 0) {
+      setGames(prev =>
+        prev.map(g =>
+          newlyPlayedLibIds.has(g.id) ? { ...g, playsCount: (g.playsCount || 0) + 1 } : g
+        )
+      );
+    }
+
+    api.updateParticipant(targetId, {
+      conqueredGames: nextConquered,
+      gamesPlayedIds: nextPlayedIds
+    }).catch(() => {});
+
+    logAudit(
+      'Passport Games Imported',
+      currentParticipant.name,
+      `Imported ${addedEntries.length} conquered ${addedEntries.length === 1 ? 'game' : 'games'}`
+    );
+
+    return {
+      addedCount: addedEntries.length,
+      skippedCount,
+      addedEntries
+    };
+  };
+
+  const updateConqueredGame = (entryId: string, updates: Partial<ConqueredGameEntry>) => {
+    const targetId = currentParticipant.id;
+    const existingList = Array.isArray(currentParticipant.conqueredGames) ? currentParticipant.conqueredGames : [];
+
+    const nextConquered = existingList.map(item => {
+      if (item.id !== entryId) return item;
+      const updatedName = (updates.name ?? item.name).trim();
+      const matchedLib =
+        (updates.libraryGameId ? games.find(g => g.id === updates.libraryGameId) : undefined) ||
+        matchLibraryGame(updatedName, games);
+      return {
+        ...item,
+        ...updates,
+        name: matchedLib ? matchedLib.name : updatedName,
+        libraryGameId: matchedLib?.id,
+        source: matchedLib ? ('social_shuffle' as const) : ('outside' as const)
+      };
+    });
+
+    const playedSet = new Set(currentParticipant.gamesPlayedIds || []);
+    nextConquered.forEach(item => {
+      if (item.libraryGameId) playedSet.add(item.libraryGameId);
+    });
+    const nextPlayedIds = Array.from(playedSet);
+
+    writePassportCache(targetId, nextConquered, nextPlayedIds);
+    setParticipants(prev =>
+      prev.map(p =>
+        p.id === targetId
+          ? { ...p, conqueredGames: nextConquered, gamesPlayedIds: nextPlayedIds }
+          : p
+      )
+    );
+
+    api.updateParticipant(targetId, {
+      conqueredGames: nextConquered,
+      gamesPlayedIds: nextPlayedIds
+    }).catch(() => {});
+  };
+
+  const removeConqueredGame = (entryId: string) => {
+    const targetId = currentParticipant.id;
+    const existingList = Array.isArray(currentParticipant.conqueredGames) ? currentParticipant.conqueredGames : [];
+    const removedItem = existingList.find(e => e.id === entryId);
+    const nextConquered = existingList.filter(e => e.id !== entryId);
+
+    // If removed item was linked to a library game and wasn't logged in any attended registration, allow clean removal
+    let nextPlayedIds = [...(currentParticipant.gamesPlayedIds || [])];
+    if (removedItem?.libraryGameId) {
+      const gid = removedItem.libraryGameId;
+      const stillInConquered = nextConquered.some(e => e.libraryGameId === gid);
+      const playedInMeetup = registrations.some(
+        r => r.participantId === targetId && Array.isArray(r.gamesPlayed) && r.gamesPlayed.includes(gid)
+      );
+      if (!stillInConquered && !playedInMeetup) {
+        nextPlayedIds = nextPlayedIds.filter(id => id !== gid);
+      }
+    }
+
+    writePassportCache(targetId, nextConquered, nextPlayedIds);
+    setParticipants(prev =>
+      prev.map(p =>
+        p.id === targetId
+          ? { ...p, conqueredGames: nextConquered, gamesPlayedIds: nextPlayedIds }
+          : p
+      )
+    );
+
+    api.updateParticipant(targetId, {
+      conqueredGames: nextConquered,
+      gamesPlayedIds: nextPlayedIds
+    }).catch(() => {});
   };
 
   const addParticipant = (
@@ -2344,7 +3060,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ): Participant => {
     const newP: Participant = {
       ...data,
-      id: `p-${Date.now().toString().slice(-6)}`,
+      id: `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       joinedDate: new Date().toISOString().slice(0, 10),
       totalEventsAttended: 0,
       totalRegistrations: 0,
@@ -2353,6 +3069,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       totalPaxBrought: 0
     };
     setParticipants(prev => [newP, ...prev]);
+    api.createParticipant(newP)
+      .then(saved => {
+        if (saved) setParticipants(prev => prev.map(p => (p.id === newP.id ? saved : p)));
+      })
+      .catch(() => {});
     logAudit('Participant Added', newP.name, `Created new shuffler record (${newP.area})`);
     return newP;
   };
@@ -2400,7 +3121,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       )
     );
 
+    api.mergeParticipants(sourceId, targetId).catch(() => {});
+
     logAudit('Participants Merged', `${source.name} → ${target.name}`, `Merged records and transferred history`);
+  };
+
+  const deleteParticipant = (id: string) => {
+    const p = participants.find(item => item.id === id);
+    setParticipants(prev => prev.filter(item => item.id !== id));
+    setRegistrations(prev => prev.filter(r => r.participantId !== id));
+    api.deleteParticipant(id).catch(() => {});
+    if (p) {
+      logAudit('Participant Deleted', p.name, `Removed participant CRM record (${p.email})`);
+    }
   };
 
   // Community Submissions
@@ -2411,17 +3144,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: new Date().toISOString().replace('T', ' ').slice(0, 16)
     };
     setFeedbackList(prev => [newFb, ...prev]);
+    api.submitFeedback(newFb).catch(() => {});
 
-    // Notification for admin
-    const newNotif: NotificationItem = {
-      id: `notif-${Date.now()}`,
-      title: 'New Feedback Received! 💬',
-      message: `Rating: ${newFb.overallRating}/5 for ${newFb.eventTitle}`,
-      type: 'community',
+    const senderLabel = newFb.isAnonymous ? 'Anonymous Shuffler' : (newFb.participantName || 'A participant');
+    const notePreview = newFb.suggestions?.trim()
+      ? ` — "${newFb.suggestions.trim().slice(0, 110)}${newFb.suggestions.trim().length > 110 ? '…' : ''}"`
+      : '';
+    pushDeduplicatedNotification({
+      id: `notif-admin-feedback-${newFb.id}`,
+      title: `Feedback Submitted (${newFb.overallRating}/5): ${newFb.eventTitle}`,
+      message: `${senderLabel} rated ${newFb.eventTitle} ${newFb.overallRating}/5${notePreview}`,
+      type: 'admin_feedback',
+      userId: 'role:admin',
+      targetRole: 'admin',
+      eventId: newFb.eventId,
+      channel: 'dual',
       timestamp: 'Just now',
       read: false
-    };
-    setNotifications(prev => [newNotif, ...prev]);
+    });
   };
 
   const submitSafetyReport = (repData: Omit<SafetyReport, 'id' | 'createdAt' | 'status'>) => {
@@ -2432,17 +3172,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: new Date().toISOString().replace('T', ' ').slice(0, 16)
     };
     setReportsList(prev => [newRep, ...prev]);
+    api.submitReport(newRep).catch(() => {});
 
-    // Admin alert notification
-    const newNotif: NotificationItem = {
-      id: `notif-${Date.now()}`,
-      title: 'Confidential Report Submitted 🚨',
-      message: `Type: ${newRep.type}. Requires organizer review.`,
-      type: 'system',
+    const reporterLabel = newRep.isAnonymous ? 'Anonymous participant' : (newRep.reporterName || 'A participant');
+    const eventContext = newRep.eventTitle ? ` for ${newRep.eventTitle}` : '';
+    pushDeduplicatedNotification({
+      id: `notif-admin-safety-${newRep.id}`,
+      title: `Safety Report Submitted: ${newRep.type}`,
+      message: `${reporterLabel} submitted a safety report${eventContext}. Requires organizer review.`,
+      type: 'admin_safety',
+      userId: 'role:admin',
+      targetRole: 'admin',
+      eventId: newRep.eventId,
+      channel: 'dual',
       timestamp: 'Just now',
       read: false
-    };
-    setNotifications(prev => [newNotif, ...prev]);
+    });
   };
 
   const submitVolunteerApplication = (appData: Omit<VolunteerApplication, 'id' | 'status' | 'submittedAt'>) => {
@@ -2453,31 +3198,312 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       submittedAt: new Date().toISOString().replace('T', ' ').slice(0, 16)
     };
     setVolunteersList(prev => [newVol, ...prev]);
+    api.submitVolunteer(newVol).catch(() => {});
 
     // Admin notification
-    const newNotif: NotificationItem = {
-      id: `notif-${Date.now()}`,
-      title: 'New Volunteer Application! 🙋',
+    pushDeduplicatedNotification({
+      id: `notif-admin-volunteer-${newVol.id}`,
+      title: 'New Volunteer Application',
       message: `${newVol.name} applied to volunteer with skills: ${newVol.skills}`,
-      type: 'community',
+      type: 'system',
+      userId: 'role:admin',
+      targetRole: 'admin',
+      channel: 'dual',
       timestamp: 'Just now',
       read: false
-    };
-    setNotifications(prev => [newNotif, ...prev]);
+    });
   };
 
   const updateVolunteerStatus = (id: string, status: VolunteerStatus) => {
     setVolunteersList(prev => prev.map(v => (v.id === id ? { ...v, status } : v)));
     const vol = volunteersList.find(v => v.id === id);
+
+    let optimisticTracked: VolunteerRecord | null = null;
+    if (status === 'Accepted' && vol) {
+      clearRemovedVolunteerAppId(vol.id);
+      const acceptedApp: VolunteerApplication = { ...vol, status: 'Accepted' };
+      optimisticTracked = buildTrackedVolunteerFromApplication(acceptedApp, participants);
+      setTrackedVolunteers(prev =>
+        mergeAcceptedAppsIntoTracked([acceptedApp], prev, participants, new Set())
+      );
+    }
+
+    api.updateVolunteerStatus(id, status)
+      .then(async () => {
+        if (status === 'Accepted' && vol) {
+          const acceptedApp: VolunteerApplication = { ...vol, status: 'Accepted' };
+          const list = await api.getTrackedVolunteers().catch(() => null);
+          if (Array.isArray(list)) {
+            const appEmail = (vol.email || '').trim().toLowerCase();
+            const appDigits = (vol.phone || '').replace(/\D/g, '').slice(-10);
+            const existsInBackend = list.some(
+              tv =>
+                tv.applicationId === vol.id ||
+                tv.id === `tvol-${vol.id}` ||
+                (appEmail && (tv.email || '').trim().toLowerCase() === appEmail) ||
+                (appDigits.length >= 10 && (tv.phone || '').replace(/\D/g, '').slice(-10) === appDigits)
+            );
+            if (!existsInBackend && optimisticTracked) {
+              const created = await api.createTrackedVolunteer(optimisticTracked).catch(() => null);
+              if (created) {
+                setTrackedVolunteers(prev =>
+                  mergeAcceptedAppsIntoTracked([acceptedApp], [...list, created], participants, new Set())
+                );
+                return;
+              }
+            }
+            setTrackedVolunteers(
+              mergeAcceptedAppsIntoTracked([acceptedApp], list, participants, new Set())
+            );
+          } else if (optimisticTracked) {
+            const created = await api.createTrackedVolunteer(optimisticTracked).catch(() => null);
+            if (created) {
+              setTrackedVolunteers(prev =>
+                prev.map(v => (v.id === optimisticTracked!.id ? created : v))
+              );
+            }
+          }
+        }
+      })
+      .catch(() => {});
+
     if (vol) {
       logAudit('Volunteer Status Updated', vol.name, `Status: ${status}`);
     }
+  };
+
+  const addTrackedVolunteer = (volInput: {
+    name: string;
+    email?: string;
+    phone?: string;
+    area?: string;
+    category: string;
+    joinedDate: string;
+    notes?: string;
+    initialEventsCount?: number;
+    participantId?: string;
+  }): VolunteerRecord => {
+    const cleanEmail = (volInput.email || '').trim().toLowerCase();
+    const cleanPhone = (volInput.phone || '').trim();
+    const phoneDigits = cleanPhone.replace(/\D/g, '').slice(-10);
+    const matchedParticipantId =
+      volInput.participantId ||
+      participants.find(
+        p =>
+          (cleanEmail && (p.email || '').trim().toLowerCase() === cleanEmail) ||
+          (phoneDigits.length >= 10 && (p.phone || '').replace(/\D/g, '').endsWith(phoneDigits))
+      )?.id;
+
+    const newVol: VolunteerRecord = {
+      id: `tvol-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      name: sanitizeInput(volInput.name.trim()),
+      email: cleanEmail,
+      phone: cleanPhone,
+      area: sanitizeInput((volInput.area || 'Pune').trim()) || 'Pune',
+      category: sanitizeInput(volInput.category.trim()) || 'Game Master',
+      joinedDate: volInput.joinedDate || new Date().toISOString().slice(0, 10),
+      notes: volInput.notes?.trim() || '',
+      status: 'active',
+      participantId: matchedParticipantId,
+      volunteeredEventIds: [],
+      manualEventsCount: Math.max(0, volInput.initialEventsCount || 0),
+      freeEventsUsed: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    setTrackedVolunteers(prev => [newVol, ...prev]);
+    api.createTrackedVolunteer(newVol)
+      .then(saved => {
+        if (saved) {
+          setTrackedVolunteers(prev => prev.map(v => (v.id === newVol.id ? saved : v)));
+        }
+      })
+      .catch(() => {});
+
+    logAudit('Volunteer Added', newVol.name, `Category: ${newVol.category}, Joined: ${newVol.joinedDate}`);
+    return newVol;
+  };
+
+  const updateTrackedVolunteer = (id: string, updates: Partial<VolunteerRecord>) => {
+    setTrackedVolunteers(prev =>
+      prev.map(v => (v.id === id ? { ...v, ...updates, updatedAt: new Date().toISOString() } : v))
+    );
+    api.updateTrackedVolunteer(id, updates)
+      .then(saved => {
+        if (saved) setTrackedVolunteers(prev => prev.map(v => (v.id === id ? saved : v)));
+      })
+      .catch(() => {});
+    const v = trackedVolunteers.find(item => item.id === id);
+    if (v) {
+      logAudit('Volunteer Updated', v.name, `Updated volunteer profile / tracking details`);
+    }
+  };
+
+  const adjustVolunteerEventsCount = (
+    id: string,
+    delta: number,
+    manualEventTitle?: string,
+    manualEventDate?: string
+  ) => {
+    const target = trackedVolunteers.find(v => v.id === id);
+    if (!target) return;
+
+    const linkedCount = (target.volunteeredEventIds || []).length;
+    const nextManual = Math.max(-linkedCount, (target.manualEventsCount || 0) + delta);
+    const nextTotal = Math.max(0, linkedCount + nextManual);
+
+    const payload: {
+      eventsDelta?: number;
+      manualEventsCount?: number;
+      lastVolunteeredEventTitle?: string;
+      lastVolunteeredDate?: string;
+    } = { manualEventsCount: nextManual };
+
+    if (delta > 0 && manualEventTitle) {
+      payload.lastVolunteeredEventTitle = manualEventTitle;
+      payload.lastVolunteeredDate = manualEventDate || new Date().toISOString().slice(0, 10);
+    }
+
+    setTrackedVolunteers(prev =>
+      prev.map(v =>
+        v.id === id
+          ? {
+              ...v,
+              manualEventsCount: nextManual,
+              lastVolunteeredEventTitle: payload.lastVolunteeredEventTitle ?? v.lastVolunteeredEventTitle,
+              lastVolunteeredDate: payload.lastVolunteeredDate ?? v.lastVolunteeredDate,
+              updatedAt: new Date().toISOString()
+            }
+          : v
+      )
+    );
+
+    api.adjustVolunteerQuota(id, payload).catch(() => {});
+    logAudit(
+      'Volunteer Events Updated',
+      target.name,
+      `Adjusted events volunteered (${delta >= 0 ? `+${delta}` : delta}) -> Total ${nextTotal} (1:1 free quota: ${nextTotal})`
+    );
+  };
+
+  const adjustVolunteerFreeEventsUsed = (id: string, delta: number) => {
+    const target = trackedVolunteers.find(v => v.id === id);
+    if (!target) return;
+
+    const nextUsed = Math.max(0, (target.freeEventsUsed || 0) + delta);
+    setTrackedVolunteers(prev =>
+      prev.map(v =>
+        v.id === id ? { ...v, freeEventsUsed: nextUsed, updatedAt: new Date().toISOString() } : v
+      )
+    );
+    api.adjustVolunteerQuota(id, { freeEventsUsed: nextUsed }).catch(() => {});
+    logAudit(
+      'Volunteer Free Quota Updated',
+      target.name,
+      `Free events redeemed ${delta >= 0 ? `+${delta}` : delta} -> Total used: ${nextUsed}`
+    );
+  };
+
+  const removeTrackedVolunteer = (id: string) => {
+    const target = trackedVolunteers.find(v => v.id === id);
+    if (target?.applicationId) {
+      addRemovedVolunteerAppId(target.applicationId);
+    }
+    setTrackedVolunteers(prev => prev.filter(v => v.id !== id));
+    setEvents(prev =>
+      prev.map(ev =>
+        ev.assignedVolunteerIds?.includes(id)
+          ? { ...ev, assignedVolunteerIds: ev.assignedVolunteerIds.filter(vid => vid !== id) }
+          : ev
+      )
+    );
+    api.deleteTrackedVolunteer(id).catch(() => {});
+    if (target) {
+      logAudit('Volunteer Removed', target.name, `Removed from active volunteers list`);
+    }
+  };
+
+  const assignVolunteersToEvent = (eventId: string, volunteerIds: string[]) => {
+    const dedupIds = Array.from(new Set(volunteerIds.filter(Boolean)));
+    const targetEvent = events.find(e => e.id === eventId);
+    const selectedSet = new Set(dedupIds);
+    const eventsById = new Map<string, ShuffleEvent>();
+    events.forEach(ev => eventsById.set(ev.id, ev));
+
+    // Update event assignedVolunteerIds optimistically
+    setEvents(prev =>
+      prev.map(ev => (ev.id === eventId ? { ...ev, assignedVolunteerIds: dedupIds } : ev))
+    );
+
+    // Sync each tracked volunteer's volunteeredEventIds & lastVolunteeredEvent*
+    setTrackedVolunteers(prev =>
+      prev.map(vol => {
+        const current = Array.isArray(vol.volunteeredEventIds) ? vol.volunteeredEventIds : [];
+        const wasAssigned = current.includes(eventId);
+        const isNowAssigned = selectedSet.has(vol.id);
+        if (wasAssigned === isNowAssigned) return vol;
+
+        const nextEventIds = isNowAssigned
+          ? Array.from(new Set([...current, eventId]))
+          : current.filter(id => id !== eventId);
+
+        let latestEv: ShuffleEvent | null = null;
+        nextEventIds.forEach(eid => {
+          const candidate = eventsById.get(eid);
+          if (candidate && (!latestEv || (candidate.date || '') > (latestEv.date || ''))) {
+            latestEv = candidate;
+          }
+        });
+
+        return {
+          ...vol,
+          volunteeredEventIds: nextEventIds,
+          lastVolunteeredEventId: latestEv ? (latestEv as ShuffleEvent).id : vol.lastVolunteeredEventId === eventId ? undefined : vol.lastVolunteeredEventId,
+          lastVolunteeredEventTitle: latestEv ? (latestEv as ShuffleEvent).title : vol.lastVolunteeredEventId === eventId ? undefined : vol.lastVolunteeredEventTitle,
+          lastVolunteeredDate: latestEv ? (latestEv as ShuffleEvent).date : vol.lastVolunteeredEventId === eventId ? undefined : vol.lastVolunteeredDate,
+          updatedAt: new Date().toISOString()
+        };
+      })
+    );
+
+    api.assignEventVolunteers(eventId, dedupIds)
+      .then(res => {
+        if (res?.event) {
+          setEvents(prev => prev.map(ev => (ev.id === eventId ? res.event! : ev)));
+        }
+        if (Array.isArray(res?.volunteers)) {
+          setTrackedVolunteers(res.volunteers);
+        }
+      })
+      .catch(() => {});
+
+    if (targetEvent) {
+      logAudit(
+        'Event Volunteers Assigned',
+        targetEvent.title,
+        `Assigned ${dedupIds.length} volunteer(s) to Event #${targetEvent.number}`
+      );
+    }
+  };
+
+  const emailAllVolunteers = async (request: VolunteerEmailRequest): Promise<VolunteerEmailResult> => {
+    const res = await api.emailAllVolunteers(request);
+    if (res.success) {
+      logAudit(
+        'Volunteer Email Sent',
+        request.mode === 'meetup_invite' ? `Meetup RSVP (${request.place || ''})` : `Event Volunteer Call`,
+        res.message
+      );
+    }
+    return res;
   };
 
   const updateReportStatus = (id: string, status: 'New' | 'Investigating' | 'Resolved', notes?: string) => {
     setReportsList(prev =>
       prev.map(r => (r.id === id ? { ...r, status, resolutionNotes: notes || r.resolutionNotes } : r))
     );
+    api.updateReportStatus(id, status, notes).catch(() => {});
     logAudit('Report Status Updated', id, `Status: ${status}`);
   };
 
@@ -2549,22 +3575,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     });
 
+    const previousSeatsFilled = registrations
+      .filter(r => r.eventId === eventId && r.attendanceStatus !== 'Cancelled')
+      .reduce((sum, r) => sum + (r.paxCount || 1), 0);
+    const addedPax = newRegs.reduce((sum, r) => sum + (r.paxCount || 1), 0);
+
     setParticipants(updatedParticipants);
     setRegistrations(prev => [...newRegs, ...prev]);
 
     // Automatically generate and dispatch email with QR code to all imported participants
     const targetEvent = events.find(e => e.id === eventId);
+    if (addedPax > 0) {
+      checkAndTriggerSeatMilestone(targetEvent, previousSeatsFilled, previousSeatsFilled + addedPax);
+    }
     const newNotifications: NotificationItem[] = [];
 
     newRegs.forEach((reg, i) => {
-      // Mark email as sent on registration record
+      // Mark email as dispatched on registration record
       reg.emailSent = true;
       reg.emailSentAt = new Date().toISOString();
-
-      // Trigger Spring Boot backend email dispatch if connected
-      if (backendStatus === 'connected') {
-        api.sendRegistrationConfirmationEmail(reg.id).catch(() => {});
-      }
 
       // Generate rich HTML email pass containing attendee details and Door QR Code
       const emailHtml = generateRegistrationEmailHtml(reg, targetEvent);
@@ -2591,7 +3620,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
 
-    if (backendStatus === 'connected' && newRegs.length > 0) {
+    if (newRegs.length > 0) {
+      // Backend bulk-import saves all registrations first, then dispatches confirmation emails in a pooled batch
       api.bulkImportRegistrations(newRegs).catch(() => {});
     }
 
@@ -2778,48 +3808,78 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     }
 
-    const eventRegs = registrations.filter(r => r.eventId === request.eventId);
-    const dualResult = await dispatchDualEventNotificationBatch(event, eventRegs, request);
+    const eventRegs = registrations.filter(r => r.eventId === request.eventId && r.attendanceStatus !== 'Cancelled');
+    const serverRes = await api.sendEventEmailBroadcast(request);
 
-    // Trigger backend server-side real outbound email and WhatsApp dispatch
-    try {
-      await api.sendEventEmailBroadcast(request);
-    } catch (err) {
-      console.warn('[Broadcast Outbound API]', err);
+    const serverRecipients = Array.isArray(serverRes?.recipients) ? serverRes!.recipients : null;
+    const realSuccess = Boolean(serverRes?.success);
+    const totalRecipients = serverRes?.totalRecipients ?? eventRegs.length;
+    const emailSentCount = serverRes?.emailSentCount ?? 0;
+
+    const effectiveResult: DualPushNotificationResult & { sentCount?: number } = {
+      success: realSuccess,
+      eventId: event.id,
+      eventTitle: event.title,
+      totalRecipients,
+      emailSentCount,
+      whatsappSentCount: 0,
+      whatsappUnavailableCount: 0,
+      fallbackEmailOnlyCount: totalRecipients - emailSentCount,
+      sentCount: emailSentCount,
+      message:
+        serverRes?.message ||
+        (realSuccess
+          ? `Dispatched to ${totalRecipients} attendees: ${emailSentCount} emails delivered.`
+          : 'Failed to dispatch broadcast emails.'),
+      recipients:
+        serverRecipients ||
+        eventRegs.map(r => ({
+          registrationId: r.id,
+          participantId: r.participantId,
+          name: r.participantName,
+          email: r.participantEmail,
+          phone: r.participantPhone,
+          emailSent: false,
+          whatsappSent: false,
+          whatsappAvailable: false,
+          statusSummary: '❌ Delivery failed'
+        }))
+    };
+
+    if (realSuccess && emailSentCount > 0) {
+      const sentIds = new Set(
+        effectiveResult.recipients.filter(rec => rec.emailSent).map(rec => rec.registrationId)
+      );
+      const newNotif: NotificationItem = {
+        id: `notif-${Date.now()}`,
+        title: request.subject,
+        message: effectiveResult.message,
+        type: 'event',
+        timestamp: 'Just now',
+        read: false,
+        eventId: event.id
+      };
+      setNotifications(prev => [newNotif, ...prev]);
+
+      setRegistrations(prev =>
+        prev.map(r => {
+          if (r.eventId === request.eventId && (sentIds.size === 0 ? r.attendanceStatus !== 'Cancelled' : sentIds.has(r.id))) {
+            return { ...r, emailSent: true, emailSentAt: new Date().toISOString() };
+          }
+          return r;
+        })
+      );
+
+      triggerBrowserPushNotification(`🔔 Push Notification: ${event.title}`, effectiveResult.message);
+
+      logAudit(
+        'Push Notification Dispatched (Email)',
+        `Event #${event.number} - ${event.title}`,
+        `Dispatched to ${totalRecipients} attendees: ${emailSentCount} emails delivered.`
+      );
     }
 
-    // Add notification item for the event
-    const newNotif: NotificationItem = {
-      id: `notif-${Date.now()}`,
-      title: request.subject,
-      message: dualResult.message,
-      type: 'event',
-      timestamp: 'Just now',
-      read: false,
-      eventId: event.id
-    };
-    setNotifications(prev => [newNotif, ...prev]);
-
-    // Update registration flags
-    setRegistrations(prev =>
-      prev.map(r => {
-        if (r.eventId === request.eventId && r.attendanceStatus !== 'Cancelled') {
-          return { ...r, emailSent: true, emailSentAt: new Date().toISOString() };
-        }
-        return r;
-      })
-    );
-
-    logAudit(
-      'Push Notification Dispatched (Email)',
-      `Event #${event.number} - ${event.title}`,
-      `Dispatched to ${dualResult.totalRecipients} attendees: ${dualResult.emailSentCount} emails delivered.`
-    );
-
-    return {
-      ...dualResult,
-      sentCount: dualResult.emailSentCount
-    };
+    return effectiveResult;
   };
 
   const sendEventReminder = async (eventId: string, note?: string): Promise<boolean> => {
@@ -2843,11 +3903,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!reg) return false;
     const event = events.find(e => e.id === reg.eventId);
 
-    // Trigger real outbound email pass via backend API with full registration and event details
-    try {
-      await api.sendRegistrationConfirmationEmail(registrationId, reg, event);
-    } catch (err) {
-      console.warn('[AppContext] Resend email pass failed:', err);
+    // Trigger real outbound email pass via backend API and verify actual delivery
+    const dispatched = await api.sendRegistrationConfirmationEmail(registrationId, reg, event);
+    if (!dispatched) {
+      return false;
     }
 
     const emailHtml = generateRegistrationEmailHtml(reg, event);
@@ -2877,25 +3936,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
-  const sendCommunityAnnouncement = async (title: string, message: string): Promise<boolean> => {
+  const sendCommunityAnnouncement = async (
+    title: string,
+    message: string,
+    options?: { sendEmail?: boolean }
+  ): Promise<{ success: boolean; sentCount?: number; totalParticipants?: number; message?: string }> => {
+    const cleanTitle = title.trim();
+    const cleanMessage = message.trim();
+    if (!cleanTitle || !cleanMessage) {
+      return { success: false, message: 'Please enter both an announcement title and message.' };
+    }
+    const sendEmail = options?.sendEmail ?? true;
+
+    let serverRes: {
+      success: boolean;
+      sentCount?: number;
+      totalParticipants?: number;
+      message?: string;
+      notification?: NotificationItem;
+    } | null = null;
+
     if (backendStatus === 'connected') {
-      api.sendCommunityAnnouncement(title, message).catch(() => {});
+      serverRes = await api.sendCommunityAnnouncement(cleanTitle, cleanMessage, sendEmail);
     }
 
-    triggerBrowserPushNotification(title, message);
+    const notifItem: NotificationItem = serverRes?.notification
+      ? {
+          ...serverRes.notification,
+          type: 'announcement',
+          userId: 'role:participant',
+          targetRole: 'participant'
+        }
+      : {
+          id: `notif-announce-${Date.now()}`,
+          title: cleanTitle,
+          message: cleanMessage,
+          type: 'announcement',
+          userId: 'role:participant',
+          targetRole: 'participant',
+          channel: sendEmail ? 'dual' : 'in_app',
+          timestamp: 'Just now',
+          read: false
+        };
 
-    const newNotif: NotificationItem = {
-      id: `notif-${Date.now()}`,
-      title: `📢 ${title}`,
-      message,
-      type: 'community',
-      timestamp: 'Just now',
-      read: false
+    pushDeduplicatedNotification(notifItem);
+    triggerBrowserPushNotification(cleanTitle, cleanMessage);
+
+    logAudit(
+      'Special Announcement Published',
+      cleanTitle,
+      sendEmail
+        ? `Published to all participants (${serverRes?.sentCount ?? participants.length} emails dispatched)`
+        : 'Published as in-app notification to all participants'
+    );
+
+    return {
+      success: true,
+      sentCount: serverRes?.sentCount ?? (sendEmail ? participants.length : 0),
+      totalParticipants: serverRes?.totalParticipants ?? participants.length,
+      message:
+        serverRes?.message ||
+        (sendEmail
+          ? 'Special announcement sent to all participants!'
+          : 'Special announcement published to all participants!')
     };
-    setNotifications(prev => [newNotif, ...prev]);
-
-    logAudit('Community Announcement Broadcast', title, `Sent to all participants over email`);
-    return true;
   };
 
   const updateCommunityStats = async (updates: Partial<CommunityStats>): Promise<{ success: boolean; message: string }> => {
@@ -2924,6 +4028,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setFeedbackList(INITIAL_FEEDBACK);
     setReportsList(INITIAL_REPORTS);
     setVolunteersList(INITIAL_VOLUNTEERS);
+    setTrackedVolunteers(INITIAL_TRACKED_VOLUNTEERS);
     setAuditLogs(INITIAL_AUDIT_LOGS);
     setNotifications(INITIAL_NOTIFICATIONS);
     setCommunityStats(INITIAL_COMMUNITY_STATS);
@@ -2970,6 +4075,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAuthModalMode,
         openAuthModal,
         closeAuthModal,
+        homeNavCounter,
+        navigateToHome,
         adminsList,
         checkIsAdmin,
 
@@ -2980,6 +4087,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         feedbackList,
         reportsList,
         volunteersList,
+        trackedVolunteers,
         auditLogs,
         notifications,
         communityStats,
@@ -3016,21 +4124,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateEvent: editEvent,
         archiveEvent,
         duplicateEvent,
+        deleteEvent,
 
         addGame,
         editGame,
         updateGame: editGame,
         toggleGameActive,
+        deleteGame,
 
         updateParticipant,
+        addConqueredGame,
+        addConqueredGamesBulk,
+        updateConqueredGame,
+        removeConqueredGame,
         addParticipant,
         detectDuplicate,
         mergeParticipants,
+        deleteParticipant,
 
         submitFeedback,
         submitSafetyReport,
         submitVolunteerApplication,
         updateVolunteerStatus,
+        addTrackedVolunteer,
+        updateTrackedVolunteer,
+        adjustVolunteerEventsCount,
+        adjustVolunteerFreeEventsUsed,
+        removeTrackedVolunteer,
+        assignVolunteersToEvent,
+        emailAllVolunteers,
         updateReportStatus,
 
         importRegistrations,

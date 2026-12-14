@@ -7,7 +7,7 @@ import {
   DualPushNotificationResult
 } from '../types';
 import { getGoogleCalendarUrl } from '../utils/calendarUtils';
-import { getGoogleMapsSearchUrl } from '../utils/googleMapsUtils';
+import { getEventGoogleMapsUrl } from '../utils/googleMapsUtils';
 
 /**
  * Social Shuffle Pune — Email Push Notification Service
@@ -24,7 +24,7 @@ export const generateRegistrationEmailHtml = (registration: Registration, event?
   const qrToken = registration.qrCodeToken || `SS-REG-${registration.id}`;
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=${encodeURIComponent(qrToken)}`;
   const calendarUrl = event ? getGoogleCalendarUrl(event, registration) : '#';
-  const mapsUrl = event ? getGoogleMapsSearchUrl(eventVenue, eventAddress) : 'https://maps.google.com';
+  const mapsUrl = event ? getEventGoogleMapsUrl(event) : 'https://maps.google.com';
 
   const guestListHtml = registration.guests && registration.guests.length > 0
     ? `<div style="display:flex;justify-content:space-between;margin-bottom:10px;font-size:13px;">
@@ -114,7 +114,7 @@ export const generateEventReminderEmailHtml = (
   const qrToken = registration.qrCodeToken || `SS-REG-${registration.id}`;
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=${encodeURIComponent(qrToken)}`;
   const calendarUrl = getGoogleCalendarUrl(event, registration);
-  const mapsUrl = getGoogleMapsSearchUrl(eventVenue, eventAddress);
+  const mapsUrl = getEventGoogleMapsUrl(event);
 
   const noteBlock = customNote && customNote.trim()
     ? `<div style="background:rgba(255,96,54,0.12);border-left:4px solid #FF6036;border-radius:8px;padding:16px;margin-bottom:20px;font-size:14px;color:#fed7aa;">
@@ -391,7 +391,7 @@ export const generateEventWhatsAppNotification = (
     `👥 *Party Size:* ${pax} seat(s) reserved\n` +
     `🎫 *Digital QR Pass:* \`${qrToken}\`\n` +
     `⚡ *Check-in:* Show this message or your QR code at the reception desk for express entry!${note}\n\n` +
-    `_Need help reaching? Host Aman & Parimal are available for table guidance._\n` +
+    `_Need help reaching? Hosts Parimal & Diksha are available for table guidance._\n` +
     `See you on the board! 🏆`
   );
 };
@@ -559,7 +559,7 @@ export const generateWelcomeEmailHtml = (participantName: string, participantEma
         </div>
         <div class="perk">
           <span class="perk-icon">📱</span>
-          <div><strong>Digital QR Pass:</strong> Reserve spots with 1 tap, download instant PDF entry passes, and track your gameplay passport and achievement badges.</div>
+          <div><strong>Digital QR Pass:</strong> Reserve spots with 1 tap, download instant PDF entry passes, and build your personal board gaming passport.</div>
         </div>
       </div>
 
@@ -572,7 +572,7 @@ export const generateWelcomeEmailHtml = (participantName: string, participantEma
     </div>
     <div class="footer">
       Social Shuffle Pune • Koregaon Park & Baner<br/>
-      Need help? Reach out directly to Parimal: parimalmshete@gmail.com
+      Need help? Reach out directly: socialshuffle.pune@gmail.com
     </div>
   </div>
 </body>
@@ -608,7 +608,7 @@ export const generateVolunteerConfirmationEmailHtml = (volunteer: any): string =
       </p>
     </div>
     <div style="padding:16px 24px;background-color:#050814;border-top:1px solid #1F305E;text-align:center;font-size:11px;color:#64748b;">
-      Social Shuffle Pune Community • parimalmshete@gmail.com
+      Social Shuffle Pune Community • socialshuffle.pune@gmail.com
     </div>
   </div>
 </body>
@@ -691,7 +691,7 @@ export const generateReportAckEmailHtml = (report: any): string => {
       <p>Our co-founders, Parimal and Diksha, are personally reviewing the details of your submission with complete discretion and confidentiality.</p>
     </div>
     <div style="padding:16px 24px;background-color:#050814;text-align:center;font-size:11px;color:#64748b;">
-      Social Shuffle Pune Grievance Desk • parimalmshete@gmail.com
+      Social Shuffle Pune Grievance Desk • socialshuffle.pune@gmail.com
     </div>
   </div>
 </body>

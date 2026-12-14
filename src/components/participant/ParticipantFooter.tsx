@@ -1,32 +1,35 @@
 import React, { useState } from 'react';
 import {
   Instagram,
-  ShieldCheck,
-  Heart,
-  MapPin,
   Mail,
   Phone,
-  Lock,
-  Calendar,
-  Trophy,
-  Users,
-  CheckCircle2,
   X,
-  ExternalLink,
-  IdCard
+  ChevronDown
 } from 'lucide-react';
-import { SocialShuffleIcon, SocialShuffleLogo } from '../SocialShuffleLogo';
+import { SocialShuffleLogo } from '../SocialShuffleLogo';
 import { ParticipantTab } from './ParticipantNav';
-import { useApp } from '../../context/AppContext';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 
 interface ParticipantFooterProps {
   onNavigateTab?: (tab: ParticipantTab) => void;
 }
 
 export const ParticipantFooter: React.FC<ParticipantFooterProps> = ({ onNavigateTab }) => {
-  const { communityStats } = useApp();
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
+  const [isPrivacyCollapsed, setIsPrivacyCollapsed] = useState(false);
+  const [isTermsCollapsed, setIsTermsCollapsed] = useState(false);
+
+  React.useEffect(() => {
+    if (showPrivacyModal) setIsPrivacyCollapsed(false);
+  }, [showPrivacyModal]);
+
+  React.useEffect(() => {
+    if (showTermsModal) setIsTermsCollapsed(false);
+  }, [showTermsModal]);
+
+  useEscapeKey(showPrivacyModal, () => setShowPrivacyModal(false));
+  useEscapeKey(showTermsModal, () => setShowTermsModal(false));
 
   const handleTabClick = (tab: ParticipantTab) => {
     if (onNavigateTab) {
@@ -37,204 +40,121 @@ export const ParticipantFooter: React.FC<ParticipantFooterProps> = ({ onNavigate
 
   return (
     <>
-      <footer className="w-full bg-[#100F0E] border-t border-[#202B61] text-[#94A3B8] mt-12 transition-colors">
-        {/* Top Community Join Banner */}
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <div className="rounded-2xl p-6 sm:p-8 bg-[#151E4D] border border-[#283677] relative overflow-hidden shadow-sm">
-            <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-              <div className="space-y-2 max-w-xl">
-                <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#FF7A59] font-heading uppercase tracking-wider">
-                  <Users className="w-3.5 h-3.5" />
-                  <span>Join The Social Shuffle Pune Community</span>
-                </div>
-                <h3 className="text-xl sm:text-2xl font-bold text-white tracking-tight font-heading">
-                  Never miss an offline board game meetup in Pune!
-                </h3>
-                <p className="text-xs sm:text-sm text-[#94A3B8] leading-relaxed">
-                  {communityStats?.communityTagline || `Connect with ${communityStats?.membersCount || '2,400+'} friendly Pune shufflers on WhatsApp & Instagram. Get instant table RSVP drops, spot alerts, rule walk-throughs, and weekend cafe photos.`}
-                </p>
-              </div>
+      <footer className="w-full bg-[#182A5C] text-[#DCE3F2] mt-16 border-t-4 border-[#F8D987]">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-7 border-b border-white/15">
+            <div>
+              <h3 className="text-lg font-extrabold text-[#FDFCF4] tracking-tight font-heading">
+                Connect with Social Shuffle Pune
+              </h3>
+              <p className="text-xs sm:text-sm text-[#CBD5E1] mt-1">
+                Weekly RSVP updates and meetup photos on WhatsApp and Instagram.
+              </p>
+            </div>
 
-              {/* Action Buttons: WhatsApp & Instagram */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-                {/* WhatsApp Community Link */}
-                <a
-                  href="https://chat.whatsapp.com/socialshuffle-pune"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-2.5 px-5 py-3 rounded-xl bg-[#25D366] hover:bg-[#20ba59] text-white font-bold text-xs sm:text-sm shadow-lg shadow-[#25D366]/25 transition-all transform hover:-translate-y-0.5"
-                >
-                  {/* WhatsApp SVG Icon */}
-                  <svg className="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24">
-                    <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z" />
-                  </svg>
-                  <span>Join WhatsApp Community</span>
-                </a>
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <a
+                href="https://chat.whatsapp.com/socialshuffle-pune"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-tactile-green inline-flex items-center gap-2 px-5 py-2.5 font-heading font-bold text-xs whitespace-nowrap"
+              >
+                <span>Join WhatsApp Group</span>
+              </a>
 
-                {/* Instagram Community Link */}
-                <a
-                  href="https://instagram.com/socialshufflepune"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-2.5 px-5 py-3 rounded-xl bg-gradient-to-r from-[#E1306C] via-[#C13584] to-[#833AB4] hover:opacity-95 text-white font-bold text-xs sm:text-sm shadow-lg shadow-[#E1306C]/25 transition-all transform hover:-translate-y-0.5"
-                >
-                  <Instagram className="w-4 h-4 shrink-0" />
-                  <span>Follow @socialshufflepune</span>
-                </a>
-              </div>
+              <a
+                href="https://instagram.com/socialshufflepune"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/18 border border-white/20 text-[#FDFCF4] font-heading font-bold text-xs transition-colors whitespace-nowrap"
+              >
+                <Instagram className="w-3.5 h-3.5 text-[#F8D987] shrink-0" />
+                <span>@socialshufflepune</span>
+              </a>
             </div>
           </div>
-        </div>
 
-        {/* Footer Navigation Grid */}
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 border-t border-[#202B61]">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
-            {/* Col 1: Brand & Identity */}
-            <div className="space-y-3 md:col-span-1">
-              <div className="flex items-center gap-2.5">
-                <SocialShuffleLogo size="sm" showWordmark={true} showTagline={false} />
-              </div>
-              <p className="text-xs text-[#94A3B8] leading-relaxed">
-                Pune&apos;s premier offline community for board gaming, friendly banter, and screen-free social meetups.
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-7 text-xs">
+            <div className="space-y-2.5">
+              <SocialShuffleLogo size="sm" showWordmark={true} showTagline={false} variant="dark" />
+              <p className="text-[#CBD5E1] leading-relaxed">
+                Sunday board game meetups across Koregaon Park, Baner, Viman Nagar, and FC Road.
               </p>
-              <div className="flex items-center gap-1.5 text-xs text-[#94A3B8]">
-                <MapPin className="w-3.5 h-3.5 text-[#FF751F] shrink-0" />
-                <span>Koregaon Park · Baner · Viman Nagar · FC Road</span>
-              </div>
             </div>
 
-            {/* Col 2: Quick Links */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold text-white uppercase tracking-wider font-heading">
-                Quick Navigation
+            <div className="space-y-2.5">
+              <h4 className="text-xs font-bold text-[#F8D987] font-heading">
+                Explore
               </h4>
-              <ul className="space-y-2 text-xs">
+              <ul className="space-y-1.5">
                 <li>
                   <button
                     onClick={() => handleTabClick('events')}
-                    className="text-[#94A3B8] hover:text-white transition-colors flex items-center gap-1.5"
+                    className="text-[#DCE3F2] hover:text-white transition-colors cursor-pointer"
                   >
-                    <Calendar className="w-3.5 h-3.5 text-[#4AB4A4]" />
-                    <span>Upcoming Meetups</span>
+                    Upcoming Meetups
                   </button>
                 </li>
                 <li>
                   <button
                     onClick={() => handleTabClick('profile')}
-                    className="text-[#94A3B8] hover:text-white transition-colors flex items-center gap-1.5"
+                    className="text-[#DCE3F2] hover:text-white transition-colors cursor-pointer"
                   >
-                    <IdCard className="w-3.5 h-3.5 text-[#FFD230]" />
-                    <span>My Profile</span>
+                    Gaming Passport
                   </button>
                 </li>
                 <li>
                   <button
                     onClick={() => handleTabClick('community')}
-                    className="text-[#94A3B8] hover:text-white transition-colors flex items-center gap-1.5"
+                    className="text-[#DCE3F2] hover:text-white transition-colors cursor-pointer"
                   >
-                    <Users className="w-3.5 h-3.5 text-[#9440DD]" />
-                    <span>Community & Safety</span>
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => handleTabClick('community')}
-                    className="text-[#94A3B8] hover:text-white transition-colors flex items-center gap-1.5"
-                  >
-                    <Heart className="w-3.5 h-3.5 text-[#FF751F]" />
-                    <span>Volunteer as Table Host</span>
+                    Community &amp; Volunteering
                   </button>
                 </li>
               </ul>
             </div>
 
-            {/* Col 3: Safety & Trust */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold text-white uppercase tracking-wider font-heading">
-                Safety & Standards
+            <div className="space-y-2.5">
+              <h4 className="text-xs font-bold text-[#F8D987] font-heading">
+                Host Desk
               </h4>
-              <ul className="space-y-2 text-xs text-[#94A3B8]">
-                <li className="flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#4AB4A4] shrink-0" />
-                  <span>Strict Zero-Harassment Policy</span>
-                </li>
-                <li className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#4AB4A4] shrink-0" />
-                  <span>Verified QR Door Passes</span>
-                </li>
-                <li className="flex items-center gap-1.5">
-                  <Heart className="w-3.5 h-3.5 text-[#FF751F] shrink-0" />
-                  <span>First-Timer & Solo Friendly</span>
-                </li>
-                <li className="flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 text-[#4AB4A4] shrink-0" />
-                  <span>Verified Community Passes</span>
-                </li>
-              </ul>
-            </div>
-
-            {/* Col 4: Host Support */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold text-white uppercase tracking-wider font-heading">
-                Host Desk & Contact
-              </h4>
-              <ul className="space-y-2 text-xs text-[#94A3B8]">
+              <ul className="space-y-1.5">
                 <li className="flex items-center gap-2">
-                  <Mail className="w-3.5 h-3.5 text-[#94A3B8] shrink-0" />
+                  <Mail className="w-3.5 h-3.5 text-[#F8D987] shrink-0" />
                   <a
-                    href="mailto:admin@socialshuffle.com"
+                    href="mailto:socialshuffle.pune@gmail.com"
                     className="hover:text-white transition-colors"
                   >
-                    admin@socialshuffle.com
+                    socialshuffle.pune@gmail.com
                   </a>
                 </li>
-                <li className="flex items-center gap-2">
-                  <Phone className="w-3.5 h-3.5 text-[#94A3B8] shrink-0" />
-                  <span>+91 98220 11223 (Host Aman)</span>
-                </li>
-                <li className="text-[11px] text-[#64748B] pt-1 leading-relaxed">
-                  Pune, Maharashtra 411001 · Every Saturday & Sunday afternoon
+                <li className="flex items-center gap-2 tabular-nums">
+                  <Phone className="w-3.5 h-3.5 text-[#F8D987] shrink-0" />
+                  <span>+91 92849 83072 (Parimal &amp; Diksha)</span>
                 </li>
               </ul>
             </div>
           </div>
-        </div>
 
-        {/* Bottom Legal & Copyright Bar */}
-        <div className="bg-[#0C0B0A] border-t border-[#202B61] py-5">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#94A3B8]">
-            {/* All rights reserved */}
-            <div className="flex items-center gap-2 text-center sm:text-left">
-              <span>© {new Date().getFullYear()} Social Shuffle Pune. All rights reserved.</span>
-            </div>
+          <div className="pt-5 border-t border-white/15 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#CBD5E1]">
+            <span>© {new Date().getFullYear()} Social Shuffle Pune</span>
 
-            {/* Legal policy links */}
-            <div className="flex items-center gap-4 text-xs font-medium">
+            <div className="flex items-center gap-4 font-semibold">
               <button
                 id="footer-privacy-policy-btn"
                 onClick={() => setShowPrivacyModal(true)}
-                className="hover:text-white hover:underline transition-colors"
+                className="hover:text-[#F8D987] transition-colors cursor-pointer"
               >
                 Privacy Policy
               </button>
-              <span>·</span>
+              <span className="text-white/30">·</span>
               <button
                 id="footer-terms-btn"
                 onClick={() => setShowTermsModal(true)}
-                className="hover:text-white hover:underline transition-colors"
+                className="hover:text-[#F8D987] transition-colors cursor-pointer"
               >
                 Community Guidelines
               </button>
-              <span>·</span>
-              <a
-                href="https://instagram.com/socialshufflepune"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-white hover:underline transition-colors inline-flex items-center gap-1"
-              >
-                <span>Instagram</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
             </div>
           </div>
         </div>
@@ -242,133 +162,162 @@ export const ParticipantFooter: React.FC<ParticipantFooterProps> = ({ onNavigate
 
       {/* Privacy Policy Modal */}
       {showPrivacyModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-2xl bg-[#151E4D] border border-[#283677] rounded-2xl shadow-2xl overflow-hidden p-6 sm:p-8 space-y-5 max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between pb-3 border-b border-[#202B61] shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-[#4AB4A4]/10 text-[#4AB4A4]">
-                  <Lock className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-white text-base font-heading">Privacy Policy</h3>
-                  <p className="text-xs text-[#94A3B8]">Social Shuffle Community Pune · Effective 2026</p>
-                </div>
+        <div
+          onClick={() => setShowPrivacyModal(false)}
+          className="modal-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-[#0C1740]/60 backdrop-blur-sm p-4 cursor-pointer"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="modal-panel-enter w-full max-w-2xl bg-[#FDFCF4] border border-[#1B1D2A]/14 rounded-[24px] shadow-2xl overflow-hidden p-6 sm:p-7 space-y-5 max-h-[85vh] flex flex-col cursor-default"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-[#1B1D2A]/10 shrink-0">
+              <div>
+                <h3 className="font-bold text-[#1B1D2A] text-base font-heading">Privacy Policy</h3>
+                <p className="text-xs text-[#4A4C5C]">Social Shuffle Pune · Effective 2026</p>
               </div>
-              <button
-                onClick={() => setShowPrivacyModal(false)}
-                className="p-1.5 text-[#94A3B8] hover:text-white rounded-lg hover:bg-white/5 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsPrivacyCollapsed(prev => !prev)}
+                  title={isPrivacyCollapsed ? 'Expand modal' : 'Collapse modal'}
+                  className="p-1.5 text-[#4A4C5C] hover:text-[#1B1D2A] rounded-full hover:bg-[#F7F1E3] transition-colors"
+                >
+                  <ChevronDown className={`w-4 h-4 transition-transform duration-150 ${isPrivacyCollapsed ? '' : 'rotate-180'}`} />
+                </button>
+                <button
+                  onClick={() => setShowPrivacyModal(false)}
+                  className="p-1.5 text-[#4A4C5C] hover:text-[#1B1D2A] rounded-full hover:bg-[#F7F1E3] transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
-            <div className="overflow-y-auto space-y-4 text-xs text-[#CBD5E1] pr-1 leading-relaxed">
-              <section className="space-y-1.5">
-                <h4 className="font-bold text-white text-sm font-heading">1. Commitment to Participant Privacy</h4>
-                <p>
-                  Social Shuffle Pune is dedicated to fostering genuine offline human connections through board games while protecting your personal data. We do not sell, rent, monetize, or trade your contact details with any third parties or advertisers.
-                </p>
-              </section>
+            {!isPrivacyCollapsed && (
+              <>
+                <div className="overflow-y-auto space-y-4 text-xs text-[#4A4C5C] pr-1 leading-relaxed">
+                  <section className="space-y-1.5">
+                    <h4 className="font-bold text-[#1B1D2A] text-sm font-heading">1. Commitment to Privacy</h4>
+                    <p>
+                      Social Shuffle Pune does not sell, rent, or trade your personal contact details with third parties or advertisers.
+                    </p>
+                  </section>
 
-              <section className="space-y-1.5">
-                <h4 className="font-bold text-white text-sm font-heading">2. Information We Collect</h4>
-                <p>When you register for a meetup or create a player profile, we collect:</p>
-                <ul className="list-disc pl-5 space-y-1 text-[#CBD5E1]">
-                  <li><strong>Personal Identifiers:</strong> Name, email address, and phone number.</li>
-                  <li><strong>Event Bookings:</strong> Meetup date, venue selected, ticket pax count, and payment transaction status.</li>
-                  <li><strong>Gameplay Progress:</strong> Games played, titles tried, and optional feedback submitted to help us curate better game tables.</li>
-                </ul>
-              </section>
+                  <section className="space-y-1.5">
+                    <h4 className="font-bold text-[#1B1D2A] text-sm font-heading">2. Information We Collect</h4>
+                    <ul className="list-disc pl-5 space-y-1">
+                      <li><strong className="text-[#1B1D2A]">Account Details:</strong> Name, email address, locality, and phone number.</li>
+                      <li><strong className="text-[#1B1D2A]">Bookings:</strong> Event date, venue, seat count, and payment status.</li>
+                      <li><strong className="text-[#1B1D2A]">Game Logs:</strong> Games logged at meetups or in your passport, plus optional feedback.</li>
+                    </ul>
+                  </section>
 
-              <section className="space-y-1.5">
-                <h4 className="font-bold text-white text-sm font-heading">3. How Your Information Is Used</h4>
-                <ul className="list-disc pl-5 space-y-1 text-[#CBD5E1]">
-                  <li>Generating your personalized QR entry pass for check-in at Pune cafe entrances.</li>
-                  <li>Sending confirmation emails with directions and meetup updates.</li>
-                  <li>Community announcements on WhatsApp for RSVP spots and table allocations.</li>
-                  <li>Emergency contact support in case of event schedule changes.</li>
-                </ul>
-              </section>
+                  <section className="space-y-1.5">
+                    <h4 className="font-bold text-[#1B1D2A] text-sm font-heading">3. How Your Information Is Used</h4>
+                    <ul className="list-disc pl-5 space-y-1">
+                      <li>Generating your entry pass QR code for venue check-in.</li>
+                      <li>Sending booking confirmations, directions, and event updates.</li>
+                      <li>Contacting you in case of schedule or venue changes.</li>
+                    </ul>
+                  </section>
 
-              <section className="space-y-1.5">
-                <h4 className="font-bold text-white text-sm font-heading">4. Payment & Financial Security</h4>
-                <p>
-                  Ticket transactions are processed securely via verified gateways (Razorpay) using standard 256-bit SSL encryption. Social Shuffle never receives, accesses, or stores your credit/debit card numbers, CVVs, or UPI banking PINs.
-                </p>
-              </section>
+                  <section className="space-y-1.5">
+                    <h4 className="font-bold text-[#1B1D2A] text-sm font-heading">4. Payments</h4>
+                    <p>
+                      Ticket payments are processed via Razorpay. Social Shuffle does not store card numbers, CVVs, or UPI PINs.
+                    </p>
+                  </section>
 
-              <section className="space-y-1.5">
-                <h4 className="font-bold text-white text-sm font-heading">5. Zero Harassment & Safety Data</h4>
-                <p>
-                  Anonymous safety and feedback reports submitted through our community portal are handled with absolute confidentiality and investigated directly by the lead community founders.
-                </p>
-              </section>
+                  <section className="space-y-1.5">
+                    <h4 className="font-bold text-[#1B1D2A] text-sm font-heading">5. Safety Reports</h4>
+                    <p>
+                      Safety reports submitted through the Community tab are reviewed confidentially by the hosts.
+                    </p>
+                  </section>
 
-              <section className="space-y-1.5">
-                <h4 className="font-bold text-white text-sm font-heading">6. Your Rights & Data Deletion</h4>
-                <p>
-                  You have the right to inspect, correct, or permanently delete your profile and registration history at any time. Simply email our host desk at <a href="mailto:admin@socialshuffle.com" className="text-[#4AB4A4] underline">admin@socialshuffle.com</a> with your registered email or phone number.
-                </p>
-              </section>
-            </div>
+                  <section className="space-y-1.5">
+                    <h4 className="font-bold text-[#1B1D2A] text-sm font-heading">6. Data Requests</h4>
+                    <p>
+                      Email <a href="mailto:socialshuffle.pune@gmail.com" className="text-[#226F53] font-bold underline">socialshuffle.pune@gmail.com</a> anytime to inspect, update, or delete your profile.
+                    </p>
+                  </section>
+                </div>
 
-            <div className="pt-3 border-t border-[#202B61] flex justify-end shrink-0">
-              <button
-                onClick={() => setShowPrivacyModal(false)}
-                className="px-5 py-2 rounded-xl bg-[#4AB4A4] hover:bg-[#2EB899] text-[#10173E] font-bold text-xs transition-colors"
-              >
-                Close Privacy Policy
-              </button>
-            </div>
+                <div className="pt-3 border-t border-[#1B1D2A]/10 flex justify-end shrink-0">
+                  <button
+                    onClick={() => setShowPrivacyModal(false)}
+                    className="btn-tactile-navy px-6 py-2 font-bold text-xs cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
 
       {/* Community Terms & Guidelines Modal */}
       {showTermsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-xl bg-[#151E4D] border border-[#283677] rounded-2xl shadow-2xl overflow-hidden p-6 sm:p-8 space-y-4 max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between pb-3 border-b border-[#202B61] shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-[#FF751F]/10 text-[#FF751F]">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-white text-base font-heading">Community Guidelines</h3>
-                  <p className="text-xs text-[#94A3B8]">Social Shuffle Pune Code of Conduct</p>
-                </div>
+        <div
+          onClick={() => setShowTermsModal(false)}
+          className="modal-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-[#0C1740]/60 backdrop-blur-sm p-4 cursor-pointer"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="modal-panel-enter w-full max-w-xl bg-[#FDFCF4] border border-[#1B1D2A]/14 rounded-[24px] shadow-2xl overflow-hidden p-6 sm:p-7 space-y-4 max-h-[85vh] flex flex-col cursor-default"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-[#1B1D2A]/10 shrink-0">
+              <div>
+                <h3 className="font-bold text-[#1B1D2A] text-base font-heading">Community Guidelines</h3>
+                <p className="text-xs text-[#4A4C5C]">Social Shuffle Pune Code of Conduct</p>
               </div>
-              <button
-                onClick={() => setShowTermsModal(false)}
-                className="p-1.5 text-[#94A3B8] hover:text-white rounded-lg hover:bg-white/5 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsTermsCollapsed(prev => !prev)}
+                  title={isTermsCollapsed ? 'Expand modal' : 'Collapse modal'}
+                  className="p-1.5 text-[#4A4C5C] hover:text-[#1B1D2A] rounded-full hover:bg-[#F7F1E3] transition-colors"
+                >
+                  <ChevronDown className={`w-4 h-4 transition-transform duration-150 ${isTermsCollapsed ? '' : 'rotate-180'}`} />
+                </button>
+                <button
+                  onClick={() => setShowTermsModal(false)}
+                  className="p-1.5 text-[#4A4C5C] hover:text-[#1B1D2A] rounded-full hover:bg-[#F7F1E3] transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
-            <div className="overflow-y-auto space-y-3 text-xs text-[#CBD5E1] pr-1 leading-relaxed">
-              <p>
-                Social Shuffle is an inclusive, respectful space for adults in Pune to unwind, discover new tabletop board games, and make genuine friends.
-              </p>
-              <ul className="list-disc pl-5 space-y-1.5">
-                <li><strong>Respect & Inclusivity:</strong> Treat every participant, cafe staff member, and table host with warmth and respect. Unwanted romantic advances, harassment, or offensive speech will result in immediate removal and permanent meetup bans.</li>
-                <li><strong>Table Sportsmanship:</strong> Board games are for fun, not ego! Welcome beginners warmly, guide players through rules patiently, and win or lose with grace.</li>
-                <li><strong>Game Care:</strong> Treat cafe and host game copies with care. Keep beverages away from open card decks and board components.</li>
-                <li><strong>Punctuality:</strong> Try to arrive on time so tables can be seated and game tutorials can begin together without delays.</li>
-              </ul>
-            </div>
+            {!isTermsCollapsed && (
+              <>
+                <div className="overflow-y-auto space-y-3 text-xs text-[#4A4C5C] pr-1 leading-relaxed">
+                  <p>
+                    Social Shuffle is a welcoming meetup for adults in Pune to play board games and meet people.
+                  </p>
+                  <ul className="list-disc pl-5 space-y-1.5">
+                    <li><strong className="text-[#1B1D2A]">Respect Everyone:</strong> Treat attendees, cafe staff, and hosts respectfully. Harassment or unwanted advances result in immediate removal.</li>
+                    <li><strong className="text-[#1B1D2A]">Good Sportsmanship:</strong> Welcome new players, teach patiently, and let people make their own turns.</li>
+                    <li><strong className="text-[#1B1D2A]">Take Care of Games:</strong> Keep drinks off game boards and handle cards with clean hands.</li>
+                    <li><strong className="text-[#1B1D2A]">Arrive On Time:</strong> Try to arrive near the start of your slot so tables can start together.</li>
+                  </ul>
+                </div>
 
-            <div className="pt-3 border-t border-[#202B61] flex justify-end shrink-0">
-              <button
-                onClick={() => setShowTermsModal(false)}
-                className="px-5 py-2 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-bold text-xs transition-colors"
-              >
-                Understood & Agreed
-              </button>
-            </div>
+                <div className="pt-3 border-t border-[#1B1D2A]/10 flex justify-end shrink-0">
+                  <button
+                    onClick={() => setShowTermsModal(false)}
+                    className="btn-tactile-orange px-6 py-2 font-bold text-xs cursor-pointer"
+                  >
+                    Got It
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
     </>
   );
 };
+

@@ -1,51 +1,83 @@
 @import "tailwindcss";
 
 @theme {
-  --font-heading: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-heading: 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Manrope', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-brand-script: 'Pacifico', cursive, sans-serif;
 
-  /* Official Social Shuffle Brand Logo Color Palette */
-  --color-shuffle-coral: #FF751F;
-  --color-shuffle-coral-hover: #E66310;
-  --color-shuffle-yellow: #FFD230;
-  --color-shuffle-teal: #4AB4A4;
-  --color-shuffle-purple: #9440DD;
+  /* Warm Paper & Tactile Tabletop Palette (inspired by catsfromhell.co) */
+  --color-shuffle-paper: #FDFCF4;
+  --color-shuffle-cream: #F7F1E3;
+  --color-shuffle-peach: #FDE4CF;
+  --color-shuffle-butter: #F8D987;
+  --color-shuffle-ink: #1B1D2A;
+  --color-shuffle-muted: #4A4C5C;
+  --color-shuffle-navy: #182A5C;
+  --color-shuffle-night: #0C1740;
 
-  /* Midnight Indigo Logo Canvas & Layered Surfaces */
-  --color-shuffle-bg: #10173E;
-  --color-shuffle-surface: #151E4D;
-  --color-shuffle-card: #1A255C;
-  --color-shuffle-card-hover: #202D6E;
-  --color-shuffle-border: #283677;
-  --color-shuffle-border-subtle: #202B61;
+  /* Brand & Status Accents */
+  --color-shuffle-coral: #E85D1A;
+  --color-shuffle-coral-hover: #CF4E12;
+  --color-shuffle-yellow: #F4B63F;
+  --color-shuffle-teal: #226F53;
+  --color-shuffle-red: #D61E26;
+  --color-shuffle-purple: #8A4693;
+
+  /* Legacy alias tokens mapped cleanly to warm tactile surfaces */
+  --color-shuffle-base: #F7F1E3;
+  --color-shuffle-bg: #FDFCF4;
+  --color-shuffle-surface: #FFFFFF;
+  --color-shuffle-card: #FFFFFF;
+  --color-shuffle-card-hover: #F7F1E3;
+  --color-shuffle-border: rgba(27, 29, 42, 0.13);
+  --color-shuffle-border-subtle: rgba(27, 29, 42, 0.08);
 }
 
 @layer base {
   :root {
-    --shuffle-bg: #10173E;
-    --shuffle-surface: #151E4D;
-    --shuffle-card: #1A255C;
-    --shuffle-border: #283677;
-    --shuffle-orange: #FF751F;
-    --shuffle-teal: #4AB4A4;
-    --shuffle-purple: #9440DD;
-    --shuffle-yellow: #FFD230;
+    --shuffle-paper: #FDFCF4;
+    --shuffle-cream: #F7F1E3;
+    --shuffle-ink: #1B1D2A;
+    --shuffle-muted: #4A4C5C;
+    --shuffle-navy: #182A5C;
+    --shuffle-night: #0C1740;
+    --shuffle-orange: #E85D1A;
+    --shuffle-orange-lip: #9B3708;
+    --shuffle-green: #226F53;
+    --shuffle-green-lip: #154A37;
+    --shuffle-yellow: #F4B63F;
+    --shuffle-butter: #F8D987;
+    --shuffle-red: #D61E26;
+    --shuffle-line: rgba(27, 29, 42, 0.13);
   }
 
   html, body {
     overflow-x: hidden;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    background-color: #10173E;
-    color: #F8FAFC;
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    color-scheme: dark;
+    background-color: #FDFCF4;
+    color: #1B1D2A;
+    font-family: 'Manrope', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
   }
 
   h1, h2, h3, h4, .font-heading {
-    font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    letter-spacing: -0.02em;
+    font-family: 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    letter-spacing: -0.025em;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2.5px solid #182A5C;
+    outline-offset: 2px;
   }
 }
 
@@ -53,46 +85,336 @@
   font-family: 'Pacifico', cursive, sans-serif;
 }
 
-/* Custom subtle navy scrollbar */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile Pressable Pill Buttons */
+.btn-tactile-navy {
+  background-color: #182A5C;
+  color: #FDFCF4;
+  border-radius: 9999px;
+  box-shadow: 0 4px 0 #0C1740, 0 12px 18px -10px rgba(12, 23, 64, 0.42);
+  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.16s ease;
+}
+.btn-tactile-navy:hover:not(:disabled) {
+  background-color: #1F3573;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 0 #0C1740, 0 16px 22px -10px rgba(12, 23, 64, 0.48);
+}
+.btn-tactile-navy:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #0C1740, 0 4px 8px -4px rgba(12, 23, 64, 0.35);
+}
+
+.btn-tactile-orange {
+  background-color: #E85D1A;
+  color: #FDFCF4;
+  border-radius: 9999px;
+  box-shadow: 0 4px 0 #9B3708, 0 12px 18px -10px rgba(155, 55, 8, 0.4);
+  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.16s ease;
+}
+.btn-tactile-orange:hover:not(:disabled) {
+  background-color: #D95111;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 0 #9B3708, 0 16px 22px -10px rgba(155, 55, 8, 0.45);
+}
+.btn-tactile-orange:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #9B3708, 0 4px 8px -4px rgba(155, 55, 8, 0.32);
+}
+
+.btn-tactile-green {
+  background-color: #226F53;
+  color: #FDFCF4;
+  border-radius: 9999px;
+  box-shadow: 0 4px 0 #144734, 0 12px 18px -10px rgba(20, 71, 52, 0.38);
+  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.16s ease;
+}
+.btn-tactile-green:hover:not(:disabled) {
+  background-color: #298262;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 0 #144734, 0 16px 22px -10px rgba(20, 71, 52, 0.45);
+}
+.btn-tactile-green:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #144734;
+}
+
+.btn-tactile-cream {
+  background-color: #FFFFFF;
+  color: #182A5C;
+  border: 1.5px solid rgba(24, 42, 92, 0.2);
+  border-radius: 9999px;
+  box-shadow: 0 3px 0 rgba(24, 42, 92, 0.14);
+  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.16s ease;
+}
+.btn-tactile-cream:hover:not(:disabled) {
+  background-color: #F7F1E3;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 rgba(24, 42, 92, 0.18);
+}
+.btn-tactile-cream:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(24, 42, 92, 0.14);
+}
+
+.link-wavy {
+  text-decoration: underline wavy;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.32em;
+  transition: text-underline-offset 0.2s ease, color 0.16s ease;
+}
+.link-wavy:hover {
+  text-underline-offset: 0.46em;
+}
+
+/* Cushioned Surfaces */
+.card-cushion {
+  background-color: #FFFFFF;
+  border: 1px solid rgba(27, 29, 42, 0.11);
+  border-radius: 22px;
+  box-shadow: 0 8px 24px -16px rgba(24, 42, 92, 0.16), 0 1px 2px rgba(24, 42, 92, 0.05);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+}
+
+.card-interactive {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background-color 0.2s ease;
+}
+.card-interactive:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 16px 32px -18px rgba(24, 42, 92, 0.26), 0 4px 0 rgba(24, 42, 92, 0.08);
+}
+.card-interactive:active {
+  transform: translateY(-1px);
+}
+
+.card-cream {
+  background-color: #F7F1E3;
+  border: 1px solid rgba(27, 29, 42, 0.09);
+  border-radius: 22px;
+}
+
+/* Custom subtle warm scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: #10173E;
+  background: #F7F1E3;
 }
 ::-webkit-scrollbar-thumb {
-  background: #283677;
+  background: rgba(24, 42, 92, 0.22);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #FF751F;
+  background: #E85D1A;
 }
 
+/* Playful Cats-From-Hell Inspired Motion Keyframes (compositor-only: transform & opacity) */
 @keyframes rsvp-pop {
   0% {
-    transform: scale(0.95);
+    transform: scale(0.94);
   }
-  40% {
-    transform: scale(1.08);
-  }
-  70% {
-    transform: scale(0.98);
+  45% {
+    transform: scale(1.04);
   }
   100% {
     transform: scale(1);
   }
 }
 
-@keyframes rsvp-glow {
+@keyframes float-gentle {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(74, 180, 164, 0.6);
+    transform: translateY(0px) rotate(2deg);
   }
   50% {
-    box-shadow: 0 0 18px 5px rgba(74, 180, 164, 0.4);
+    transform: translateY(-7px) rotate(0.6deg);
+  }
+}
+
+@keyframes bell-wiggle {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(-14deg);
+  }
+  45% {
+    transform: rotate(12deg);
+  }
+  70% {
+    transform: rotate(-7deg);
+  }
+  85% {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes logo-tilt-hop {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  35% {
+    transform: rotate(-10deg) scale(1.08);
+  }
+  70% {
+    transform: rotate(6deg) scale(1.04);
+  }
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes modal-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-panel-in {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.965);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes dropdown-pop-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes view-settle-in {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px);
+  }
+}
+
+@keyframes drawer-slide-in-right {
+  0% {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0px);
   }
 }
 
 .animate-rsvp-success {
-  animation: rsvp-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1), rsvp-glow 2s ease-in-out infinite;
+  animation: rsvp-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-float-gentle {
+  animation: float-gentle 5.4s ease-in-out infinite;
+  will-change: transform;
+}
+.animate-float-gentle:hover {
+  animation-play-state: paused;
+}
+
+.group:hover .group-hover-bell-wiggle {
+  animation: bell-wiggle 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: top center;
+}
+
+.group:hover .group-hover-logo-hop {
+  animation: logo-tilt-hop 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.modal-backdrop-enter {
+  animation: modal-backdrop-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.modal-panel-enter {
+  animation: modal-panel-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.drawer-right-enter {
+  animation: drawer-slide-in-right 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.dropdown-pop-enter {
+  animation: dropdown-pop-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top right;
+}
+
+.dropdown-pop-top {
+  animation: dropdown-pop-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top center;
+}
+
+@keyframes badge-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.tab-badge-pop {
+  animation: badge-pop-in 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.view-settle-enter {
+  animation: view-settle-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.row-tactile {
+  transition: background-color 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.row-tactile:hover {
+  background-color: rgba(247, 241, 227, 0.65);
+}
+
+/* Smooth arrow & icon micro-motion inside tactile buttons & wavy links */
+.btn-tactile-navy svg,
+.btn-tactile-orange svg,
+.btn-tactile-green svg,
+.btn-tactile-cream svg,
+.link-wavy svg {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.btn-tactile-navy:hover svg:last-child,
+.btn-tactile-orange:hover svg:last-child,
+.btn-tactile-green:hover svg:last-child,
+.link-wavy:hover svg:last-child {
+  transform: translateX(2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

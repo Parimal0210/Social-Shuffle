@@ -42,6 +42,9 @@ export interface GoogleUserProfile {
   phone?: string;
   area?: string;
   googleId?: string;
+  accessToken?: string;
+  idToken?: string;
+  firebaseIdToken?: string;
 }
 
 export interface LoginCredentials {
@@ -69,6 +72,8 @@ export interface AuthResponse {
   user: AuthUser;
   participant?: Participant;
   message?: string;
+  success?: boolean;
+  rejected?: boolean;
 }
 
 export type AdminRole = 'Super Admin' | 'Event Organizer' | 'Volunteer/Staff';
@@ -95,6 +100,19 @@ export type EventCategory =
   | 'Collaborative Event'
   | string;
 
+export interface ConqueredGameEntry {
+  id: string;
+  name: string;
+  genre: string;
+  players: string;
+  duration: string;
+  datePlayed: string;
+  notes?: string;
+  libraryGameId?: string;
+  source: 'social_shuffle' | 'outside';
+  createdAt?: string;
+}
+
 export interface Participant {
   id: string;
   name: string;
@@ -109,6 +127,7 @@ export interface Participant {
   totalEventsAttended: number;
   totalRegistrations: number;
   gamesPlayedIds: string[];
+  conqueredGames?: ConqueredGameEntry[];
   venuesVisited: string[];
   totalPaxBrought: number;
   lastAttendedEventId?: string;
@@ -163,8 +182,10 @@ export interface ShuffleEvent {
   description: string;
   notes: string;
   plannedGames: string[]; // Game IDs
+  assignedVolunteerIds?: string[]; // Tracked Volunteer IDs assigned to this event
   status: EventStatus;
   coverImage?: string;
+  mapLocation?: string; // Auto-generated or manual Google Maps link
 }
 
 export type PaymentStatus = 'Confirmed' | 'Pending' | 'Waived';
@@ -263,6 +284,60 @@ export interface VolunteerApplication {
   submittedAt: string;
 }
 
+export type VolunteerCategory =
+  | 'Game Master'
+  | 'Content Shooting'
+  | 'Management'
+  | 'Welcome Desk'
+  | 'Logistics & Setup'
+  | 'Other'
+  | string;
+
+export interface VolunteerRecord {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  area: string;
+  category: VolunteerCategory;
+  joinedDate: string; // YYYY-MM-DD
+  notes?: string;
+  status: 'active' | 'inactive' | string;
+  participantId?: string;
+  applicationId?: string;
+  volunteeredEventIds: string[]; // Events assigned from Events section
+  manualEventsCount: number; // Manual +/- adjustment on volunteer dashboard
+  freeEventsUsed: number; // Free events redeemed by volunteer (1:1 quota)
+  lastVolunteeredEventId?: string;
+  lastVolunteeredEventTitle?: string;
+  lastVolunteeredDate?: string; // YYYY-MM-DD
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface VolunteerEmailRequest {
+  mode: 'meetup_invite' | 'event_call';
+  place?: string;
+  dateTime?: string;
+  eventId?: string;
+  customMessage?: string;
+}
+
+export interface VolunteerEmailResult {
+  success: boolean;
+  totalRecipients: number;
+  emailSentCount: number;
+  failedCount: number;
+  recipients: Array<{
+    volunteerId: string;
+    name: string;
+    email: string;
+    category?: string;
+    emailSent: boolean;
+  }>;
+  message: string;
+}
+
 export interface AuditLog {
   id: string;
   adminName: string;
@@ -273,7 +348,16 @@ export interface AuditLog {
   timestamp: string;
 }
 
-export type NotificationType = 'event' | 'registration' | 'community' | 'system';
+export type NotificationType =
+  | 'event'
+  | 'library'
+  | 'announcement'
+  | 'registration'
+  | 'community'
+  | 'system'
+  | 'admin_safety'
+  | 'admin_feedback'
+  | 'admin_capacity';
 
 export interface NotificationItem {
   id: string;
@@ -283,6 +367,8 @@ export interface NotificationItem {
   timestamp: string;
   read: boolean;
   userId?: string;
+  targetRole?: 'participant' | 'admin' | 'all';
+  channel?: string;
   registrationId?: string;
   recipientEmail?: string;
   eventId?: string;

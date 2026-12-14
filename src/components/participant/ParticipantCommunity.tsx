@@ -11,11 +11,25 @@ import {
   Instagram,
   Mail,
   MessageCircle,
-  Sparkles,
+  Users,
   Lock
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { ReportCategory } from '../../types';
+import {
+  SPRING_PLAYFUL,
+  DirectionalTabPanel,
+  StaggerContainer,
+  StaggerItem
+} from '../common/MotionPrimitives';
+
+const COMMUNITY_TABS: Array<'feedback' | 'report' | 'contacts' | 'volunteer'> = [
+  'feedback',
+  'report',
+  'contacts',
+  'volunteer'
+];
 
 export const ParticipantCommunity: React.FC = () => {
   const {
@@ -30,9 +44,19 @@ export const ParticipantCommunity: React.FC = () => {
     communityStats
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'feedback' | 'report' | 'contacts' | 'volunteer'>(
+  const [activeTab, setActiveTabState] = useState<'feedback' | 'report' | 'contacts' | 'volunteer'>(
     isAuthenticated ? 'feedback' : 'contacts'
   );
+  const [tabDirection, setTabDirection] = useState<number>(1);
+
+  const setActiveTab = (next: 'feedback' | 'report' | 'contacts' | 'volunteer') => {
+    setActiveTabState(prev => {
+      if (prev !== next) {
+        setTabDirection(COMMUNITY_TABS.indexOf(next) >= COMMUNITY_TABS.indexOf(prev) ? 1 : -1);
+      }
+      return next;
+    });
+  };
 
   // Feedback form state
   const [feedbackEventId, setFeedbackEventId] = useState<string>(events[0]?.id || '');
@@ -130,85 +154,118 @@ export const ParticipantCommunity: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-20 md:pb-8">
-      {/* Navigation sub-tabs */}
-      <div className="flex items-center gap-2 border-b border-[#202B61] pb-3 overflow-x-auto scrollbar-none">
-        <button
+      {/* Navigation sub-tabs with sliding spring indicator */}
+      <div className="flex items-center gap-1.5 p-1.5 rounded-full bg-[#F7F1E3] border border-[#1B1D2A]/10 overflow-x-auto scrollbar-none w-full sm:w-fit mx-auto">
+        <motion.button
           id="tab-community-feedback"
+          whileTap={{ scale: 0.95 }}
           onClick={() => setActiveTab('feedback')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all whitespace-nowrap ${
+          className={`relative flex items-center gap-2 py-2 px-4 rounded-full text-xs font-heading font-bold transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'feedback'
-              ? 'bg-[#FF751F] text-white shadow-sm shadow-[#FF751F]/20'
-              : 'text-[#94A3B8] hover:text-white hover:bg-[#151E4D]'
+              ? 'text-[#FDFCF4]'
+              : 'text-[#4A4C5C] hover:text-[#1B1D2A]'
           }`}
         >
-          <MessageSquare className="w-4 h-4" />
-          <span>Feedback</span>
-        </button>
+          {activeTab === 'feedback' && (
+            <motion.span
+              layoutId="community-subtab-pill"
+              transition={SPRING_PLAYFUL}
+              className="absolute inset-0 rounded-full bg-[#182A5C] shadow-[0_2px_0_#0C1740]"
+            />
+          )}
+          <MessageSquare className={`relative z-10 w-3.5 h-3.5 ${activeTab === 'feedback' ? 'text-[#F8D987]' : 'text-[#E85D1A]'}`} />
+          <span className="relative z-10">Feedback</span>
+        </motion.button>
 
-        <button
+        <motion.button
           id="tab-community-report"
+          whileTap={{ scale: 0.95 }}
           onClick={() => setActiveTab('report')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all whitespace-nowrap ${
+          className={`relative flex items-center gap-2 py-2 px-4 rounded-full text-xs font-heading font-bold transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'report'
-              ? 'bg-rose-600 text-white shadow-sm shadow-rose-600/20'
-              : 'text-[#94A3B8] hover:text-white hover:bg-[#151E4D]'
+              ? 'text-white'
+              : 'text-[#4A4C5C] hover:text-[#1B1D2A]'
           }`}
         >
-          <AlertTriangle className="w-4 h-4 text-rose-400" />
-          <span>Report an Issue</span>
-        </button>
+          {activeTab === 'report' && (
+            <motion.span
+              layoutId="community-subtab-pill"
+              transition={SPRING_PLAYFUL}
+              className="absolute inset-0 rounded-full bg-[#D61E26] shadow-[0_2px_0_#8B1117]"
+            />
+          )}
+          <AlertTriangle className={`relative z-10 w-3.5 h-3.5 ${activeTab === 'report' ? 'text-white' : 'text-[#D61E26]'}`} />
+          <span className="relative z-10">Report an Issue</span>
+        </motion.button>
 
-        <button
+        <motion.button
           id="tab-community-contacts"
+          whileTap={{ scale: 0.95 }}
           onClick={() => setActiveTab('contacts')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all whitespace-nowrap ${
+          className={`relative flex items-center gap-2 py-2 px-4 rounded-full text-xs font-heading font-bold transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'contacts'
-              ? 'bg-[#FF751F] text-white shadow-sm shadow-[#FF751F]/20'
-              : 'text-[#94A3B8] hover:text-white hover:bg-[#151E4D]'
+              ? 'text-[#FDFCF4]'
+              : 'text-[#4A4C5C] hover:text-[#1B1D2A]'
           }`}
         >
-          <PhoneCall className="w-4 h-4" />
-          <span>Host Contacts</span>
-        </button>
+          {activeTab === 'contacts' && (
+            <motion.span
+              layoutId="community-subtab-pill"
+              transition={SPRING_PLAYFUL}
+              className="absolute inset-0 rounded-full bg-[#182A5C] shadow-[0_2px_0_#0C1740]"
+            />
+          )}
+          <PhoneCall className={`relative z-10 w-3.5 h-3.5 ${activeTab === 'contacts' ? 'text-[#F8D987]' : 'text-[#182A5C]'}`} />
+          <span className="relative z-10">Host Contacts</span>
+        </motion.button>
 
-        <button
+        <motion.button
           id="tab-community-volunteer"
+          whileTap={{ scale: 0.95 }}
           onClick={() => setActiveTab('volunteer')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all whitespace-nowrap ${
+          className={`relative flex items-center gap-2 py-2 px-4 rounded-full text-xs font-heading font-bold transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'volunteer'
-              ? 'bg-[#4AB4A4] text-[#10173E] shadow-sm shadow-[#4AB4A4]/20'
-              : 'text-[#94A3B8] hover:text-white hover:bg-[#151E4D]'
+              ? 'text-[#FDFCF4]'
+              : 'text-[#4A4C5C] hover:text-[#1B1D2A]'
           }`}
         >
-          <HeartHandshake className="w-4 h-4" />
-          <span>Join as Volunteer</span>
-        </button>
+          {activeTab === 'volunteer' && (
+            <motion.span
+              layoutId="community-subtab-pill"
+              transition={SPRING_PLAYFUL}
+              className="absolute inset-0 rounded-full bg-[#226F53] shadow-[0_2px_0_#144734]"
+            />
+          )}
+          <HeartHandshake className={`relative z-10 w-3.5 h-3.5 ${activeTab === 'volunteer' ? 'text-[#F8D987]' : 'text-[#226F53]'}`} />
+          <span className="relative z-10">Join as Volunteer</span>
+        </motion.button>
       </div>
 
+      <DirectionalTabPanel tabKey={activeTab} direction={tabDirection} axis="x">
       {/* 1. FEEDBACK SUB-TAB */}
       {activeTab === 'feedback' && (
-        <div className="max-w-2xl mx-auto p-6 rounded-2xl bg-[#151E4D] border border-[#283677] shadow-sm space-y-5">
+        <div className="max-w-2xl mx-auto p-6 sm:p-7 card-cushion space-y-5">
           <div>
-            <h3 className="text-lg font-heading font-bold text-white">Share Your Meetup Feedback</h3>
-            <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">
-              Help us craft better board game weekends in Pune! Your honest thoughts guide our game choices, venues, and hosting style.
+            <h3 className="text-xl font-heading font-extrabold text-[#1B1D2A]">Meetup Feedback</h3>
+            <p className="text-xs text-[#4A4C5C] mt-1 leading-relaxed">
+              Share what worked well and what we can improve for future meetups.
             </p>
           </div>
 
           {feedbackSuccess && (
-            <div className="p-3.5 rounded-xl bg-[#4AB4A4]/10 border border-[#4AB4A4]/30 text-[#4AB4A4] text-xs font-semibold flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Thank you! Your feedback has been shared with the Social Shuffle host team.</span>
+            <div className="p-3.5 rounded-2xl bg-[#E6F4EE] border border-[#226F53]/25 text-[#1B5E44] text-xs font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#226F53]" />
+              <span>Thank you! Your feedback has been sent to the host team.</span>
             </div>
           )}
 
           <form onSubmit={handleFeedbackSubmit} className="space-y-4 text-xs">
             <div>
-              <label className="block text-white font-medium mb-1">Select Event</label>
+              <label className="block text-[#1B1D2A] font-semibold mb-1.5">Select Event</label>
               <select
                 value={feedbackEventId}
                 onChange={e => setFeedbackEventId(e.target.value)}
-                className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-[#FF751F]"
+                className="w-full bg-[#FDFCF4] border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] focus:outline-none focus:border-[#182A5C]"
               >
                 {events.map(ev => (
                   <option key={ev.id} value={ev.id}>
@@ -218,91 +275,45 @@ export const ParticipantCommunity: React.FC = () => {
               </select>
             </div>
 
-            {/* Star ratings */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl bg-[#1A255C] border border-[#283677]">
-              <div>
-                <span className="block text-[#94A3B8] font-medium mb-1">Overall Experience</span>
-                <div className="flex gap-1">
-                  {[1, 2, 3, 4, 5].map(star => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => setOverallRating(star)}
-                      className="p-1 hover:scale-125 transition-transform"
-                    >
-                      <Star
-                        className={`w-5 h-5 ${
-                          star <= overallRating ? 'text-[#FFD230] fill-[#FFD230]' : 'text-[#64748B]'
-                        }`}
-                      />
-                    </button>
-                  ))}
+            {/* Star ratings with playful spring pops */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-4 border-y border-[#1B1D2A]/10">
+              {[
+                { label: 'Overall Experience', value: overallRating, setter: setOverallRating },
+                { label: 'Venue & Atmosphere', value: venueRating, setter: setVenueRating },
+                { label: 'Board Game Selection', value: gameRating, setter: setGameRating },
+                { label: 'Host Explanations & Energy', value: hostRating, setter: setHostRating }
+              ].map(row => (
+                <div key={row.label}>
+                  <span className="block text-[#4A4C5C] font-semibold mb-1">{row.label}</span>
+                  <div className="flex gap-1">
+                    {[1, 2, 3, 4, 5].map(star => {
+                      const active = star <= row.value;
+                      return (
+                        <motion.button
+                          key={star}
+                          type="button"
+                          onClick={() => row.setter(star)}
+                          whileHover={{ scale: 1.24, rotate: -8 }}
+                          whileTap={{ scale: 0.84 }}
+                          transition={SPRING_PLAYFUL}
+                          className="p-1 cursor-pointer"
+                          aria-label={`Rate ${row.label} ${star} out of 5`}
+                        >
+                          <Star
+                            className={`w-5 h-5 transition-colors duration-150 ${
+                              active ? 'text-[#F4B63F] fill-[#F4B63F]' : 'text-[#D5D2C6]'
+                            }`}
+                          />
+                        </motion.button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-
-              <div>
-                <span className="block text-[#94A3B8] font-medium mb-1">Venue & Atmosphere</span>
-                <div className="flex gap-1">
-                  {[1, 2, 3, 4, 5].map(star => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => setVenueRating(star)}
-                      className="p-1 hover:scale-125 transition-transform"
-                    >
-                      <Star
-                        className={`w-5 h-5 ${
-                          star <= venueRating ? 'text-[#FFD230] fill-[#FFD230]' : 'text-[#64748B]'
-                        }`}
-                      />
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <span className="block text-[#94A3B8] font-medium mb-1">Board Game Selection</span>
-                <div className="flex gap-1">
-                  {[1, 2, 3, 4, 5].map(star => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => setGameRating(star)}
-                      className="p-1 hover:scale-125 transition-transform"
-                    >
-                      <Star
-                        className={`w-5 h-5 ${
-                          star <= gameRating ? 'text-[#FFD230] fill-[#FFD230]' : 'text-[#64748B]'
-                        }`}
-                      />
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <span className="block text-[#94A3B8] font-medium mb-1">Host Explanations & Energy</span>
-                <div className="flex gap-1">
-                  {[1, 2, 3, 4, 5].map(star => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => setHostRating(star)}
-                      className="p-1 hover:scale-125 transition-transform"
-                    >
-                      <Star
-                        className={`w-5 h-5 ${
-                          star <= hostRating ? 'text-[#FFD230] fill-[#FFD230]' : 'text-[#64748B]'
-                        }`}
-                      />
-                    </button>
-                  ))}
-                </div>
-              </div>
+              ))}
             </div>
 
             <div>
-              <label className="block text-white font-medium mb-1">
+              <label className="block text-[#1B1D2A] font-semibold mb-1.5">
                 Suggestions, Comments or Game Requests
               </label>
               <textarea
@@ -310,25 +321,25 @@ export const ParticipantCommunity: React.FC = () => {
                 required
                 value={feedbackText}
                 onChange={e => setFeedbackText(e.target.value)}
-                placeholder="What did you love? Which games should we bring to the next meetup?"
-                className="w-full bg-[#10173E] border border-[#283677] rounded-xl p-3 text-white focus:outline-none focus:border-[#FF751F]"
+                placeholder="What did you enjoy? Which games should we bring next?"
+                className="w-full bg-[#FDFCF4] border border-[#1B1D2A]/16 rounded-xl p-3.5 text-[#1B1D2A] placeholder-[#8C8F9E] focus:outline-none focus:border-[#182A5C]"
               />
             </div>
 
-            <div className="flex items-center justify-between pt-1">
-              <label className="flex items-center gap-2 cursor-pointer text-[#94A3B8]">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <label className="flex items-center gap-2 cursor-pointer text-[#4A4C5C] font-medium">
                 <input
                   type="checkbox"
                   checked={isAnonymousFeedback}
                   onChange={e => setIsAnonymousFeedback(e.target.checked)}
-                  className="rounded border-[#283677] text-[#FF751F] focus:ring-0"
+                  className="rounded border-[#1B1D2A]/25 accent-[#182A5C]"
                 />
                 <span>Submit anonymously</span>
               </label>
 
               <button
                 type="submit"
-                className="px-6 py-2.5 rounded-xl bg-[#FF751F] hover:bg-[#E66310] text-white font-heading font-bold flex items-center gap-2 shadow-sm shadow-[#FF751F]/25 transition-all"
+                className="btn-tactile-orange px-6 py-2.5 font-heading font-bold flex items-center gap-2 cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Submit Feedback</span>
@@ -340,33 +351,28 @@ export const ParticipantCommunity: React.FC = () => {
 
       {/* 2. REPORT AN ISSUE SUB-TAB */}
       {activeTab === 'report' && (
-        <div className="max-w-2xl mx-auto p-6 rounded-2xl bg-[#151E4D] border border-rose-500/30 shadow-sm space-y-5">
-          <div className="flex items-start gap-3">
-            <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-400 border border-rose-500/20 shrink-0">
-              <ShieldAlert className="w-6 h-6" />
-            </div>
-            <div>
-              <h3 className="text-lg font-heading font-bold text-white">Safe Community Reporting</h3>
-              <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">
-                Social Shuffle is dedicated to zero tolerance for harassment, discomfort, or disrespectful conduct. All reports go directly to our executive organizers and are strictly confidential.
-              </p>
-            </div>
+        <div className="max-w-2xl mx-auto p-6 sm:p-7 card-cushion border-[#D61E26]/20 space-y-5">
+          <div>
+            <h3 className="text-xl font-heading font-extrabold text-[#1B1D2A]">Report an Issue</h3>
+            <p className="text-xs text-[#4A4C5C] mt-1 leading-relaxed">
+              All reports go directly to Parimal and Diksha and are kept confidential.
+            </p>
           </div>
 
           {reportSuccess && (
-            <div className="p-3.5 rounded-xl bg-[#4AB4A4]/10 border border-[#4AB4A4]/30 text-[#4AB4A4] text-xs font-semibold flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Report submitted safely. Our organizers will investigate with utmost discretion.</span>
+            <div className="p-3.5 rounded-2xl bg-[#E6F4EE] border border-[#226F53]/25 text-[#1B5E44] text-xs font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#226F53]" />
+              <span>Report submitted. Our hosts will follow up discreetly.</span>
             </div>
           )}
 
           <form onSubmit={handleReportSubmit} className="space-y-4 text-xs">
             <div>
-              <label className="block text-white font-medium mb-1">Issue Category</label>
+              <label className="block text-[#1B1D2A] font-semibold mb-1.5">Issue Category</label>
               <select
                 value={reportType}
                 onChange={e => setReportType(e.target.value as ReportCategory)}
-                className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-rose-500"
+                className="w-full bg-[#FDFCF4] border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] focus:outline-none focus:border-[#D61E26]"
               >
                 <option value="Uncomfortable interaction">Uncomfortable interaction</option>
                 <option value="Harassment">Harassment / Boundary violation</option>
@@ -378,11 +384,11 @@ export const ParticipantCommunity: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-white font-medium mb-1">Relevant Event (Optional)</label>
+              <label className="block text-[#1B1D2A] font-semibold mb-1.5">Relevant Event (Optional)</label>
               <select
                 value={reportEventId}
                 onChange={e => setReportEventId(e.target.value)}
-                className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-rose-500"
+                className="w-full bg-[#FDFCF4] border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] focus:outline-none focus:border-[#D61E26]"
               >
                 <option value="">General / Not tied to specific event</option>
                 {events.map(ev => (
@@ -394,21 +400,21 @@ export const ParticipantCommunity: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-white font-medium mb-1">
-                Detailed Description of the Situation
+              <label className="block text-[#1B1D2A] font-semibold mb-1.5">
+                What happened?
               </label>
               <textarea
                 rows={4}
                 required
                 value={reportDesc}
                 onChange={e => setReportDesc(e.target.value)}
-                placeholder="Please describe what happened, the approximate time, and how we can support you."
-                className="w-full bg-[#10173E] border border-[#283677] rounded-xl p-3 text-white focus:outline-none focus:border-rose-500"
+                placeholder="Describe what happened, roughly when it occurred, and how we can help."
+                className="w-full bg-[#FDFCF4] border border-[#1B1D2A]/16 rounded-xl p-3.5 text-[#1B1D2A] placeholder-[#8C8F9E] focus:outline-none focus:border-[#D61E26]"
               />
             </div>
 
             <div>
-              <label className="block text-white font-medium mb-1">
+              <label className="block text-[#1B1D2A] font-semibold mb-1.5">
                 Person Involved (Optional)
               </label>
               <input
@@ -416,30 +422,30 @@ export const ParticipantCommunity: React.FC = () => {
                 value={personInvolved}
                 onChange={e => setPersonInvolved(e.target.value)}
                 placeholder="Name or table location if known"
-                className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-rose-500"
+                className="w-full bg-[#FDFCF4] border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] placeholder-[#8C8F9E] focus:outline-none focus:border-[#D61E26]"
               />
             </div>
 
-            <div className="flex items-center justify-between pt-2">
-              <label className="flex items-center gap-2 cursor-pointer text-[#94A3B8]">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <label className="flex items-center gap-2 cursor-pointer text-[#4A4C5C] font-medium">
                 <input
                   type="checkbox"
                   checked={isAnonymousReport}
                   onChange={e => setIsAnonymousReport(e.target.checked)}
-                  className="rounded border-[#283677] text-rose-600 focus:ring-0"
+                  className="rounded border-[#1B1D2A]/25 accent-[#D61E26]"
                 />
                 <span className="flex items-center gap-1">
-                  <Lock className="w-3 h-3 text-rose-400" />
-                  Submit Anonymously
+                  <Lock className="w-3 h-3 text-[#D61E26]" />
+                  Submit anonymously
                 </span>
               </label>
 
               <button
                 type="submit"
-                className="px-6 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-heading font-bold flex items-center gap-2 shadow-sm shadow-rose-600/25 transition-all"
+                className="px-6 py-2.5 rounded-full bg-[#D61E26] hover:bg-[#B8181F] text-white font-heading font-bold shadow-[0_4px_0_#8B1117] hover:-translate-y-0.5 active:translate-y-0.5 transition-all flex items-center gap-2 cursor-pointer"
               >
                 <ShieldAlert className="w-3.5 h-3.5" />
-                <span>Submit Confidential Report</span>
+                <span>Submit Report</span>
               </button>
             </div>
           </form>
@@ -449,151 +455,144 @@ export const ParticipantCommunity: React.FC = () => {
       {/* 3. HOST CONTACTS SUB-TAB */}
       {activeTab === 'contacts' && (
         <div className="max-w-2xl mx-auto space-y-4">
-          <div className="p-6 rounded-2xl bg-[#151E4D] border border-[#283677] shadow-sm space-y-4">
+          <div className="p-6 sm:p-7 card-cushion space-y-5">
             <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-[#FF751F] block mb-1">
-                Direct Channels
-              </span>
-              <h3 className="text-xl font-heading font-bold text-white">Social Shuffle Pune Hosts</h3>
-              <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">
-                Have questions before coming alone? Want to suggest a venue or collaborate? Reach out to us anytime!
+              <h3 className="text-xl font-heading font-extrabold text-[#1B1D2A]">Social Shuffle Pune Hosts</h3>
+              <p className="text-xs text-[#4A4C5C] mt-1 leading-relaxed">
+                Questions before coming alone, or looking to suggest a venue? Reach out anytime.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+            <StaggerContainer className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
               {/* WhatsApp Community */}
-              <div className="p-4 rounded-xl bg-[#1A255C] border border-[#283677] space-y-2">
-                <div className="flex items-center gap-2 text-[#4AB4A4] font-bold text-sm">
-                  <MessageCircle className="w-5 h-5" />
+              <StaggerItem className="p-4 rounded-[18px] bg-[#F7F1E3] border border-[#1B1D2A]/8 card-interactive space-y-2">
+                <div className="flex items-center gap-2 text-[#226F53] font-bold text-sm">
+                  <MessageCircle className="w-4 h-4" />
                   <span>WhatsApp Community</span>
                 </div>
-                <p className="text-xs text-[#94A3B8]">
-                  Join our official WhatsApp group for weekly RSVP announcements, table chats, and spot drops.
+                <p className="text-xs text-[#4A4C5C] leading-relaxed">
+                  Join our WhatsApp group for weekly RSVP updates, table chats, and spot drops.
                 </p>
                 <div className="pt-1">
                   <a
                     href="https://chat.whatsapp.com/socialshuffle-pune"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-block text-xs font-bold text-[#4AB4A4] hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#226F53] link-wavy"
                   >
-                    Join {communityStats?.membersCount || '2,400+'} Pune Shufflers →
+                    <span>Join {communityStats?.membersCount || '2,400+'} Pune Shufflers</span>
                   </a>
                 </div>
-              </div>
+              </StaggerItem>
 
               {/* Instagram */}
-              <div className="p-4 rounded-xl bg-[#1A255C] border border-[#283677] space-y-2">
-                <div className="flex items-center gap-2 text-[#FF751F] font-bold text-sm">
-                  <Instagram className="w-5 h-5" />
+              <StaggerItem className="p-4 rounded-[18px] bg-[#F7F1E3] border border-[#1B1D2A]/8 card-interactive space-y-2">
+                <div className="flex items-center gap-2 text-[#E85D1A] font-bold text-sm">
+                  <Instagram className="w-4 h-4" />
                   <span>Instagram</span>
                 </div>
-                <p className="text-xs text-[#94A3B8]">
-                  Catch event reels, winner spotlights, photos, and game tutorials.
+                <p className="text-xs text-[#4A4C5C] leading-relaxed">
+                  Meetup photos, weekend clips, and upcoming cafe locations.
                 </p>
                 <div className="pt-1">
                   <a
                     href="https://instagram.com/socialshufflepune"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-block text-xs font-bold text-[#FF751F] hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#E85D1A] link-wavy"
                   >
-                    @socialshufflepune →
+                    <span>@socialshufflepune</span>
                   </a>
                 </div>
-              </div>
+              </StaggerItem>
 
               {/* Email */}
-              <div className="p-4 rounded-xl bg-[#1A255C] border border-[#283677] space-y-2">
-                <div className="flex items-center gap-2 text-[#4AB4A4] font-bold text-sm">
-                  <Mail className="w-5 h-5" />
-                  <span>Official Email</span>
+              <StaggerItem className="p-4 rounded-[18px] bg-[#F7F1E3] border border-[#1B1D2A]/8 card-interactive space-y-2">
+                <div className="flex items-center gap-2 text-[#182A5C] font-bold text-sm">
+                  <Mail className="w-4 h-4" />
+                  <span>Email</span>
                 </div>
-                <p className="text-xs text-[#94A3B8]">
-                  For venue partnerships, corporate game nights, and official inquiries.
+                <p className="text-xs text-[#4A4C5C] leading-relaxed">
+                  For venue partnerships, private game nights, and inquiries.
                 </p>
-                <div className="pt-1 text-xs font-bold text-[#4AB4A4]">
-                  hello@socialshuffle.in
+                <div className="pt-1 text-xs font-bold text-[#182A5C]">
+                  socialshuffle.pune@gmail.com
                 </div>
-              </div>
+              </StaggerItem>
 
-              {/* Lead Host */}
-              <div className="p-4 rounded-xl bg-[#1A255C] border border-[#283677] space-y-2">
-                <div className="flex items-center gap-2 text-[#FFD230] font-bold text-sm">
-                  <Sparkles className="w-5 h-5" />
-                  <span>Main Host</span>
+              {/* Lead Hosts */}
+              <StaggerItem className="p-4 rounded-[18px] bg-[#F7F1E3] border border-[#1B1D2A]/8 card-interactive space-y-2">
+                <div className="flex items-center gap-2 text-[#945D06] font-bold text-sm">
+                  <Users className="w-4 h-4" />
+                  <span>Hosts</span>
                 </div>
-                <p className="text-xs text-white">
-                  <strong>Aman Joshi</strong> — Founder & Head Game Explainer
+                <p className="text-xs text-[#1B1D2A]">
+                  <strong>Parimal &amp; Diksha</strong> — Co-Founders &amp; Hosts
                 </p>
-                <div className="pt-1 text-xs text-[#94A3B8]">
-                  Direct: +91 98200 54321
+                <div className="pt-1 text-xs text-[#4A4C5C] font-medium tabular-nums">
+                  Phone: +91 92849 83072
                 </div>
-              </div>
-            </div>
+              </StaggerItem>
+            </StaggerContainer>
           </div>
 
           {/* First Timer FAQ card */}
-          <div className="p-5 rounded-2xl bg-[#151E4D] border border-[#283677] space-y-2 text-xs text-[#94A3B8]">
-            <h4 className="font-heading font-bold text-white text-sm">Coming to Social Shuffle for the first time?</h4>
-            <p>• <strong className="text-white">Do I need to know board games?</strong> Not at all! Our hosts explain every single game rule patiently before you play.</p>
-            <p>• <strong className="text-white">Can I come solo?</strong> Over {communityStats?.soloPercentage || '60%'} of our shufflers come solo. We seat you with friendly people immediately!</p>
+          <div className="p-5 sm:p-6 card-cream space-y-2 text-xs text-[#4A4C5C]">
+            <h4 className="font-heading font-bold text-[#1B1D2A] text-sm">Coming to Social Shuffle for the first time?</h4>
+            <p><strong className="text-[#1B1D2A]">Do I need to know board games?</strong> Not at all. Our hosts explain every game before you start.</p>
+            <p><strong className="text-[#1B1D2A]">Can I come solo?</strong> Over {communityStats?.soloPercentage || '60%'} of attendees come solo, and we seat you at a table right away.</p>
           </div>
         </div>
       )}
 
       {/* 4. JOIN AS VOLUNTEER SUB-TAB */}
       {activeTab === 'volunteer' && (
-        <div className="max-w-2xl mx-auto p-6 rounded-2xl bg-[#151E4D] border border-[#283677] shadow-sm space-y-5">
+        <div className="max-w-2xl mx-auto p-6 sm:p-7 card-cushion space-y-5">
           <div>
-            <div className="flex items-center gap-2">
-              <HeartHandshake className="w-5 h-5 text-[#4AB4A4]" />
-              <span className="text-xs font-bold uppercase tracking-wider text-[#4AB4A4]">Community Crew</span>
-            </div>
-            <h3 className="text-xl font-heading font-bold text-white mt-1">Become a Social Shuffle Volunteer</h3>
-            <p className="text-xs text-[#94A3B8] mt-0.5 leading-relaxed">
-              Passionate about board games and meeting great people in Pune? Help us welcome newcomers, teach games, and run epic meetup tables!
+            <h3 className="text-xl font-heading font-extrabold text-[#1B1D2A]">Join as a Volunteer</h3>
+            <p className="text-xs text-[#4A4C5C] mt-1 leading-relaxed">
+              Help welcome newcomers, teach board games, and run Sunday tables.
             </p>
           </div>
 
           {existingApp ? (
-            <div className="p-4 rounded-xl bg-[#1A255C] border border-[#283677] space-y-2 text-xs">
+            <div className="p-4 rounded-[18px] bg-[#F7F1E3] border border-[#1B1D2A]/10 space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-white">Your Volunteer Application</span>
-                <span className={`px-2.5 py-0.5 rounded-full font-bold uppercase text-[10px] ${
+                <span className="font-bold text-[#1B1D2A]">Your Volunteer Application</span>
+                <span className={`font-bold text-xs ${
                   existingApp.status === 'Accepted'
-                    ? 'bg-[#4AB4A4]/20 text-[#4AB4A4]'
+                    ? 'text-[#226F53]'
                     : existingApp.status === 'Under Review'
-                    ? 'bg-[#FFD230]/20 text-[#FFD230]'
-                    : 'bg-[#10173E] text-[#94A3B8]'
+                    ? 'text-[#945D06]'
+                    : 'text-[#4A4C5C]'
                 }`}>
                   {existingApp.status}
                 </span>
               </div>
-              <p className="text-[#94A3B8]">
-                Submitted on {existingApp.submittedAt}. Our organizing team is reviewing your profile and will connect with you via WhatsApp!
+              <p className="text-[#4A4C5C]">
+                Submitted on {existingApp.submittedAt}. Our organizing team is reviewing your application and will reach out on WhatsApp.
               </p>
             </div>
           ) : volSuccess ? (
-            <div className="p-4 rounded-xl bg-[#4AB4A4]/10 border border-[#4AB4A4]/30 text-[#4AB4A4] text-xs font-semibold flex items-center gap-2">
-              <CheckCircle2 className="w-5 h-5" />
-              <span>Application received! We'll reach out to schedule a meetup coffee chat.</span>
+            <div className="p-4 rounded-2xl bg-[#E6F4EE] border border-[#226F53]/25 text-[#1B5E44] text-xs font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-[#226F53]" />
+              <span>Application received. We&apos;ll reach out soon.</span>
             </div>
           ) : (
             <form onSubmit={handleVolunteerSubmit} className="space-y-4 text-xs">
-              <div className="p-3.5 rounded-xl bg-[#1A255C] border border-[#283677] flex justify-between">
+              <div className="pb-3.5 border-b border-[#1B1D2A]/10 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="text-[#94A3B8] block font-medium">Applicant</span>
-                  <span className="font-heading font-bold text-white text-sm">{currentParticipant.name}</span>
+                  <span className="text-[#6B6E80] text-[11px] font-medium block">Applicant</span>
+                  <span className="font-heading font-bold text-[#1B1D2A] text-sm">{currentParticipant.name}</span>
                 </div>
                 <div className="text-right">
-                  <span className="text-[#94A3B8] block font-medium">Contact</span>
-                  <span className="text-[#CBD5E1]">{currentParticipant.phone} • {currentParticipant.area}</span>
+                  <span className="text-[#6B6E80] text-[11px] font-medium block">Contact</span>
+                  <span className="text-[#4A4C5C] font-medium tabular-nums">{currentParticipant.phone} · {currentParticipant.area}</span>
                 </div>
               </div>
 
               <div>
-                <label className="block text-white font-medium mb-1">
+                <label className="block text-[#1B1D2A] font-semibold mb-1.5">
                   Why do you want to volunteer with Social Shuffle?
                 </label>
                 <textarea
@@ -601,13 +600,13 @@ export const ParticipantCommunity: React.FC = () => {
                   required
                   value={volReason}
                   onChange={e => setVolReason(e.target.value)}
-                  placeholder="Tell us what you love about board games and community building..."
-                  className="w-full bg-[#10173E] border border-[#283677] rounded-xl p-3 text-white focus:outline-none focus:border-[#4AB4A4]"
+                  placeholder="Tell us what you enjoy about board games and hosting..."
+                  className="w-full bg-[#FDFCF4] border border-[#1B1D2A]/16 rounded-xl p-3.5 text-[#1B1D2A] placeholder-[#8C8F9E] focus:outline-none focus:border-[#226F53]"
                 />
               </div>
 
               <div>
-                <label className="block text-white font-medium mb-1">
+                <label className="block text-[#1B1D2A] font-semibold mb-1.5">
                   Previous Event or Volunteering Experience
                 </label>
                 <input
@@ -616,26 +615,26 @@ export const ParticipantCommunity: React.FC = () => {
                   value={volExperience}
                   onChange={e => setVolExperience(e.target.value)}
                   placeholder="e.g. Hosted game nights, college fest organizer, hospitality..."
-                  className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-[#4AB4A4]"
+                  className="w-full bg-[#FDFCF4] border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] placeholder-[#8C8F9E] focus:outline-none focus:border-[#226F53]"
                 />
               </div>
 
               <div>
-                <label className="block text-white font-medium mb-1">
-                  Key Skills & Favorite Games to Teach
+                <label className="block text-[#1B1D2A] font-semibold mb-1.5">
+                  Key Skills &amp; Favorite Games to Teach
                 </label>
                 <input
                   type="text"
                   required
                   value={volSkills}
                   onChange={e => setVolSkills(e.target.value)}
-                  placeholder="e.g. Can teach Catan, Avalon, Coup, high energy, rules clarity"
-                  className="w-full bg-[#10173E] border border-[#283677] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-[#4AB4A4]"
+                  placeholder="e.g. Can teach Catan, Avalon, Coup..."
+                  className="w-full bg-[#FDFCF4] border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] placeholder-[#8C8F9E] focus:outline-none focus:border-[#226F53]"
                 />
               </div>
 
               <div>
-                <label className="block text-white font-medium mb-1.5">
+                <label className="block text-[#1B1D2A] font-semibold mb-1.5">
                   Preferred Responsibilities
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -646,18 +645,19 @@ export const ParticipantCommunity: React.FC = () => {
                     'Photography & Socials',
                     'Logistics & Game Organization'
                   ].map(roleName => (
-                    <button
+                    <motion.button
                       key={roleName}
                       type="button"
+                      whileTap={{ scale: 0.96 }}
                       onClick={() => toggleResponsibility(roleName)}
-                      className={`p-2.5 rounded-xl border text-left font-semibold transition-all ${
+                      className={`p-3 rounded-xl border text-left font-semibold transition-colors cursor-pointer ${
                         selectedResponsibilities.includes(roleName)
-                          ? 'bg-[#4AB4A4]/15 border-[#4AB4A4]/40 text-[#4AB4A4]'
-                          : 'bg-[#10173E] border-[#283677] text-[#94A3B8] hover:text-white'
+                          ? 'bg-[#E6F4EE] border-[#226F53]/45 text-[#1B5E44]'
+                          : 'bg-[#FDFCF4] border-[#1B1D2A]/12 text-[#4A4C5C] hover:text-[#1B1D2A] hover:bg-[#F7F1E3]'
                       }`}
                     >
                       {roleName}
-                    </button>
+                    </motion.button>
                   ))}
                 </div>
               </div>
@@ -665,7 +665,7 @@ export const ParticipantCommunity: React.FC = () => {
               <div className="pt-2">
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-[#4AB4A4] hover:bg-[#2cb295] text-[#10173E] font-heading font-bold flex items-center justify-center gap-2 shadow-sm shadow-[#4AB4A4]/25 transition-all"
+                  className="btn-tactile-green w-full py-3 font-heading font-bold flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <HeartHandshake className="w-4 h-4" />
                   <span>Submit Volunteer Application</span>
@@ -675,6 +675,7 @@ export const ParticipantCommunity: React.FC = () => {
           )}
         </div>
       )}
+      </DirectionalTabPanel>
     </div>
   );
 };

@@ -12,19 +12,17 @@ import {
   Send,
   X,
   CheckCircle2,
-  Calendar,
   MapPin,
   Users,
-  Eye,
   Edit3,
   QrCode,
-  Sparkles,
   Info,
-  MessageSquare,
   AlertTriangle,
   ExternalLink,
-  ShieldCheck,
-  Check
+  Check,
+  ChevronDown,
+  Clock,
+  FileText
 } from 'lucide-react';
 import {
   generateCustomBroadcastEmailHtml,
@@ -33,6 +31,16 @@ import {
   // isWhatsAppEligiblePhone,
   // getDirectWhatsAppUrl
 } from '../../services/notificationEmailService';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { motion } from 'motion/react';
+import {
+  SPRING_NAV_PILL,
+  SPRING_PLAYFUL,
+  AdminModal,
+  DirectionalTabPanel,
+  PopBanner,
+  SmoothAccordion
+} from '../common/MotionPrimitives';
 
 interface AdminEventNotificationModalProps {
   event: ShuffleEvent;
@@ -57,7 +65,7 @@ export const AdminEventNotificationModal: React.FC<AdminEventNotificationModalPr
   const [notificationType, setNotificationType] = useState<EmailNotificationType>('event_reminder');
   const [recipientFilter, setRecipientFilter] = useState<'all' | 'confirmed_only' | 'pending_only'>('all');
   const [subject, setSubject] = useState<string>(
-    `⏳ Reminder: ${event.title} is coming up this weekend!`
+    `Reminder: ${event.title} is coming up this weekend`
   );
   const [message, setMessage] = useState<string>(
     `Hey {name}! The board games are packed, cafe tables are reserved, and hosts are prepping rule guides! We cannot wait to see you for {event_title} at {event_venue}. Please arrive 10 minutes early so our hosts can seat you and start game walk-throughs promptly!`
@@ -73,8 +81,26 @@ export const AdminEventNotificationModal: React.FC<AdminEventNotificationModalPr
   const [activeTab, setActiveTab] = useState<'compose' | 'email_preview' | 'recipients'>('compose');
   const [isSending, setIsSending] = useState(false);
   const [sendResult, setSendResult] = useState<DualPushNotificationResult | null>(null);
+  const [isModalCollapsed, setIsModalCollapsed] = useState(false);
 
-  if (!isOpen) return null;
+  React.useEffect(() => {
+    if (isOpen) setIsModalCollapsed(false);
+  }, [isOpen]);
+
+  useEscapeKey(isOpen, () => {
+    if (!isSending) onClose();
+  });
+
+  const tabOrder: Record<'compose' | 'email_preview' | 'recipients', number> = {
+    compose: 0,
+    email_preview: 1,
+    recipients: 2
+  };
+  const [tabDirection, setTabDirection] = useState<1 | -1>(1);
+  const handleSelectTab = (next: 'compose' | 'email_preview' | 'recipients') => {
+    setTabDirection(tabOrder[next] >= tabOrder[activeTab] ? 1 : -1);
+    setActiveTab(next);
+  };
 
   // Compute targeted recipients
   let targetRecipients = eventRegs;
@@ -89,35 +115,35 @@ export const AdminEventNotificationModal: React.FC<AdminEventNotificationModalPr
   const handleSelectPreset = (type: 'reminder' | 'qr_pass' | 'starting_soon' | 'venue_directions' | 'custom') => {
     if (type === 'reminder') {
       setNotificationType('event_reminder');
-      setSubject(`⏳ Reminder: ${event.title} is coming up!`);
+      setSubject(`Reminder: ${event.title} is coming up`);
       setMessage(
-        `Hey {name}! Just a quick friendly reminder that {event_title} is happening at {event_venue} ({event_time}). We have reserved {pax_count} seat(s) for your party. Check-in is completely seamless with your digital QR pass attached below!`
+        `Hey {name}! Just a quick friendly reminder that {event_title} is happening at {event_venue} ({event_time}). We have reserved {pax_count} seat(s) for your party. Check-in is completely seamless with your digital QR pass attached below.`
       );
       setIncludeQrPass(true);
     } else if (type === 'qr_pass') {
       setNotificationType('custom_broadcast');
-      setSubject(`🎫 Your Digital Entry Pass for ${event.title}`);
+      setSubject(`Your Digital Entry Pass for ${event.title}`);
       setMessage(
-        `Hey {name}! To speed up check-in at {event_venue}, our host team has generated your VIP entry pass. Simply show the scannable QR code below at the reception desk for instant check-in!`
+        `Hey {name}! To speed up check-in at {event_venue}, our host team has generated your digital entry pass. Simply show the scannable QR code below at the reception desk for instant check-in.`
       );
       setIncludeQrPass(true);
     } else if (type === 'starting_soon') {
       setNotificationType('custom_broadcast');
-      setSubject(`🚀 Starting in 2 Hours: ${event.title}!`);
+      setSubject(`Starting in 2 Hours: ${event.title}`);
       setMessage(
-        `Hey {name}! We are kicking off in just 2 hours at {event_venue}! Hosts are already setting up board game tables. Look out for the Social Shuffle welcome board near the entrance.`
+        `Hey {name}! We are kicking off in 2 hours at {event_venue}. Hosts are setting up board game tables now. Look out for the Social Shuffle welcome board near the entrance.`
       );
       setIncludeQrPass(true);
     } else if (type === 'venue_directions') {
       setNotificationType('custom_broadcast');
-      setSubject(`📍 Venue Directions & Parking for ${event.title}`);
+      setSubject(`Venue Directions & Parking for ${event.title}`);
       setMessage(
-        `Hey {name}! Here are quick directions for {event_title} at {event_venue} (${event.address}). Dedicated two-wheeler & four-wheeler parking is available nearby. If you have any trouble finding the place, host Aman is available on WhatsApp!`
+        `Hey {name}! Here are directions for {event_title} at {event_venue} (${event.address}). Dedicated two-wheeler & four-wheeler parking is available nearby. If you need help finding the venue, hosts Parimal & Diksha are available on WhatsApp.`
       );
       setIncludeQrPass(false);
     } else {
       setNotificationType('custom_broadcast');
-      setSubject(`📢 Important Host Update: ${event.title}`);
+      setSubject(`Host Update: ${event.title}`);
       setMessage(
         `Hey {name}!\n\nWrite your custom update to all participants here.`
       );
@@ -187,590 +213,617 @@ export const AdminEventNotificationModal: React.FC<AdminEventNotificationModalPr
     : generateCustomBroadcastEmailHtml(sampleAttendee, event, subject, message, includeQrPass);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto animate-in fade-in duration-150">
-      <div className="w-full max-w-4xl bg-[#151E4D] border border-[#283677] rounded-3xl shadow-2xl overflow-hidden flex flex-col my-8 max-h-[92vh]">
+    <AdminModal
+      isOpen={isOpen}
+      onClose={() => {
+        if (!isSending) onClose();
+      }}
+      panelClassName="max-w-4xl overflow-hidden flex flex-col max-h-[92vh]"
+    >
         {/* Modal Top Header */}
-        <div className="p-6 bg-[#1A255C] border-b border-[#202B61] flex items-start justify-between gap-4 shrink-0">
-          <div className="flex items-start gap-3.5">
-            <div className="p-3 rounded-2xl bg-[#FF751F]/15 border border-[#FF751F]/30 text-[#FF751F] shrink-0 mt-0.5">
-              <Bell className="w-6 h-6 animate-pulse" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#FF751F]/20 text-[#FF751F] border border-[#FF751F]/30">
-                  Email Push Dispatcher
-                </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#4AB4A4]/20 text-[#4AB4A4] border border-[#4AB4A4]/30 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#4AB4A4] animate-pulse" />
-                  Real Outbound SMTP
-                </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFD230]/20 text-[#FFD230]">
-                  {targetRecipients.length} Attendees ({totalPaxTargeted} Pax)
-                </span>
-              </div>
-              <h2 className="text-xl font-heading font-bold text-[#F8FAFC] mt-1.5 flex items-center gap-2">
-                Broadcast to Event Attendees
-              </h2>
-              <p className="text-xs text-[#94A3B8] mt-0.5">
-                Send official reminders, check-in QR passes, and venue directions directly to attendee inboxes
-              </p>
-            </div>
+        <div className="p-6 bg-[#F7F1E3] border-b border-[#1B1D2A]/10 flex items-start justify-between gap-4 shrink-0">
+          <div>
+            <h2 className="text-xl font-heading font-extrabold text-[#1B1D2A] flex items-center gap-2">
+              <Mail className="w-5 h-5 text-[#E85D1A]" />
+              <span>Broadcast to Event Attendees</span>
+            </h2>
+            <p className="text-xs text-[#6B6E80] mt-1 tabular-nums">
+              {targetRecipients.length} attendees ({totalPaxTargeted} pax) · Reminders, check-in QR passes, and venue directions sent via email
+            </p>
           </div>
 
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-xl bg-[#10173E] hover:bg-[#202B61] border border-[#283677] flex items-center justify-center text-[#94A3B8] hover:text-[#F8FAFC] transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Tab Switcher */}
-        <div className="px-6 py-3 bg-[#10173E] border-b border-[#202B61] flex items-center justify-between gap-2 overflow-x-auto shrink-0">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setActiveTab('compose')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-                activeTab === 'compose'
-                  ? 'bg-[#FF751F] text-white shadow-md shadow-[#FF751F]/25'
-                  : 'text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1A255C]'
-              }`}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.9 }}
+              onClick={() => setIsModalCollapsed(prev => !prev)}
+              title={isModalCollapsed ? 'Expand modal' : 'Collapse modal'}
+              className="w-8 h-8 rounded-full bg-white hover:bg-[#EFE7D4] border border-[#1B1D2A]/12 flex items-center justify-center text-[#6B6E80] hover:text-[#1B1D2A] transition-colors cursor-pointer"
             >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>Compose Message</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('email_preview')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-                activeTab === 'email_preview'
-                  ? 'bg-[#4AB4A4] text-[#10173E] font-black shadow-md shadow-[#4AB4A4]/25'
-                  : 'text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1A255C]'
-              }`}
+              <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isModalCollapsed ? '' : 'rotate-180'}`} />
+            </motion.button>
+            <motion.button
+              type="button"
+              whileHover={{ rotate: 90 }}
+              whileTap={{ scale: 0.9 }}
+              transition={SPRING_PLAYFUL}
+              onClick={onClose}
+              className="w-8 h-8 rounded-full bg-white hover:bg-[#EFE7D4] border border-[#1B1D2A]/12 flex items-center justify-center text-[#6B6E80] hover:text-[#1B1D2A] transition-colors cursor-pointer"
             >
-              <Mail className="w-3.5 h-3.5" />
-              <span>Email Preview</span>
-            </button>
-            {/* WhatsApp Preview temporarily commented out */}
-            {/*
-            <button
-              onClick={() => setActiveTab('whatsapp_preview')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-                activeTab === 'whatsapp_preview'
-                  ? 'bg-[#25D366] text-[#0C1230] font-black shadow-md shadow-[#25D366]/25'
-                  : 'text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1A255C]'
-              }`}
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span>WhatsApp Preview</span>
-            </button>
-            */}
-            <button
-              onClick={() => setActiveTab('recipients')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-                activeTab === 'recipients'
-                  ? 'bg-[#9440DD] text-white shadow-md shadow-[#9440DD]/25'
-                  : 'text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1A255C]'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>Recipients ({targetRecipients.length})</span>
-            </button>
-          </div>
-
-          <div className="text-[11px] text-[#94A3B8] hidden md:flex items-center gap-3">
-            <span className="flex items-center gap-1 text-[#4AB4A4]">
-              <span className="w-2 h-2 rounded-full bg-[#4AB4A4]" />
-              {targetRecipients.length} Inboxes Ready
-            </span>
+              <X className="w-4 h-4" />
+            </motion.button>
           </div>
         </div>
 
-        {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* Success Banner if Sent */}
-          {sendResult && (
-            <div
-              className={`p-5 rounded-2xl border flex flex-col gap-3 animate-in fade-in ${
-                sendResult.success
-                  ? 'bg-[#4AB4A4]/15 border-[#4AB4A4]/40 text-[#4AB4A4]'
-                  : 'bg-rose-950/40 border-rose-500/40 text-rose-200'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-2.5">
-                  <CheckCircle2 className="w-5 h-5 text-[#4AB4A4] shrink-0 mt-0.5" />
-                  <div>
-                    <h4 className="text-sm font-bold text-white">
-                      Push Notifications Dispatched Successfully!
-                    </h4>
-                    <p className="text-xs text-[#CBD5E1] mt-0.5">
-                      {sendResult.message}
-                    </p>
-                  </div>
-                </div>
+        <SmoothAccordion isOpen={!isModalCollapsed} className="flex flex-col flex-1 min-h-0">
+          <div className="flex flex-col flex-1 min-h-0">
+            {/* Tab Switcher */}
+            <div className="px-6 bg-white border-b border-[#1B1D2A]/10 flex items-center justify-between gap-2 overflow-x-auto shrink-0">
+              <div className="flex items-center gap-6">
                 <button
-                  onClick={() => setSendResult(null)}
-                  className="text-xs opacity-75 hover:opacity-100 text-white p-1"
+                  type="button"
+                  onClick={() => handleSelectTab('compose')}
+                  className={`relative py-3 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeTab === 'compose'
+                      ? 'text-[#182A5C]'
+                      : 'text-[#6B6E80] hover:text-[#1B1D2A]'
+                  }`}
                 >
-                  Dismiss
+                  <Edit3 className="w-3.5 h-3.5 text-[#E85D1A]" />
+                  <span>Compose Message</span>
+                  {activeTab === 'compose' && (
+                    <motion.span
+                      layoutId="admin-notif-modal-tab-underline"
+                      transition={SPRING_NAV_PILL}
+                      className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#182A5C] rounded-full"
+                    />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab('email_preview')}
+                  className={`relative py-3 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeTab === 'email_preview'
+                      ? 'text-[#182A5C]'
+                      : 'text-[#6B6E80] hover:text-[#1B1D2A]'
+                  }`}
+                >
+                  <Mail className="w-3.5 h-3.5 text-[#226F53]" />
+                  <span>Email Preview</span>
+                  {activeTab === 'email_preview' && (
+                    <motion.span
+                      layoutId="admin-notif-modal-tab-underline"
+                      transition={SPRING_NAV_PILL}
+                      className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#182A5C] rounded-full"
+                    />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab('recipients')}
+                  className={`relative py-3 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
+                    activeTab === 'recipients'
+                      ? 'text-[#182A5C]'
+                      : 'text-[#6B6E80] hover:text-[#1B1D2A]'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5 text-[#945D06]" />
+                  <span>Recipients ({targetRecipients.length})</span>
+                  {activeTab === 'recipients' && (
+                    <motion.span
+                      layoutId="admin-notif-modal-tab-underline"
+                      transition={SPRING_NAV_PILL}
+                      className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#182A5C] rounded-full"
+                    />
+                  )}
                 </button>
               </div>
 
-              {/* Delivery Stats Chips */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-[#4AB4A4]/30 text-xs">
-                <div className="p-2.5 rounded-xl bg-[#10173E] border border-[#202B61] flex items-center justify-between">
-                  <span className="text-[#94A3B8] flex items-center gap-1.5">
-                    <Mail className="w-3.5 h-3.5 text-[#4AB4A4]" />
-                    Email Dispatched
-                  </span>
-                  <span className="font-bold text-white">
-                    {sendResult.emailSentCount} / {sendResult.totalRecipients} Delivered
-                  </span>
-                </div>
-
-                <div className="p-2.5 rounded-xl bg-[#10173E] border border-[#202B61] flex items-center justify-between">
-                  <span className="text-[#94A3B8] flex items-center gap-1.5">
-                    <QrCode className="w-3.5 h-3.5 text-[#FF751F]" />
-                    Digital QR Passes
-                  </span>
-                  <span className="font-bold text-[#4AB4A4]">
-                    Embedded in Email
-                  </span>
-                </div>
-              </div>
-
-              {/* Attendee Delivery List */}
-              {sendResult.recipients && sendResult.recipients.length > 0 && (
-                <div className="pt-2 border-t border-[#4AB4A4]/30 space-y-2">
-                  <div className="flex items-center justify-between text-[11px] text-[#CBD5E1] font-bold">
-                    <span>Attendee Outbound Transmission Records:</span>
-                    <span className="text-[#4AB4A4]">
-                      {sendResult.emailSentCount} Delivered
-                    </span>
-                  </div>
-                  <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
-                    {sendResult.recipients.map((rec) => (
-                      <div
-                        key={rec.registrationId || rec.email}
-                        className="p-2 rounded-xl bg-[#10173E] border border-[#202B61] flex items-center justify-between text-xs gap-2"
-                      >
-                        <div className="min-w-0">
-                          <span className="font-bold text-white block truncate">{rec.name}</span>
-                          <span className="text-[10px] text-[#94A3B8] font-mono block truncate">
-                            {rec.email}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[10px] px-2 py-0.5 rounded bg-[#4AB4A4]/20 text-[#4AB4A4] font-semibold flex items-center gap-1">
-                            <Check className="w-3 h-3 text-[#4AB4A4]" /> Email Dispatched
-                          </span>
-                          {rec.emailPreviewUrl && (
-                            <a
-                              href={rec.emailPreviewUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1A255C] text-[#4AB4A4] text-[10px] font-bold"
-                            >
-                              <span>Preview</span>
-                              <ExternalLink className="w-2.5 h-2.5" />
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 1: COMPOSE */}
-          {activeTab === 'compose' && (
-            <div className="space-y-5">
-              {/* Presets Row */}
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-[#94A3B8] uppercase tracking-wider flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-[#FFD230]" />
-                  <span>Quick Message Presets</span>
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectPreset('reminder')}
-                    className="p-2.5 rounded-xl bg-[#1A255C] hover:bg-[#202B61] border border-[#283677] hover:border-[#FF751F] text-left transition-all text-xs group"
-                  >
-                    <div className="font-bold text-[#F8FAFC] group-hover:text-[#FF751F] flex items-center gap-1">
-                      <span>⏳ Event Reminder</span>
-                    </div>
-                    <p className="text-[10px] text-[#94A3B8] mt-0.5 line-clamp-1">Upcoming meetup countdown</p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSelectPreset('qr_pass')}
-                    className="p-2.5 rounded-xl bg-[#1A255C] hover:bg-[#202B61] border border-[#283677] hover:border-[#4AB4A4] text-left transition-all text-xs group"
-                  >
-                    <div className="font-bold text-[#F8FAFC] group-hover:text-[#4AB4A4] flex items-center gap-1">
-                      <span>🎫 Resend Passes</span>
-                    </div>
-                    <p className="text-[10px] text-[#94A3B8] mt-0.5 line-clamp-1">Digital QR check-in pass</p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSelectPreset('starting_soon')}
-                    className="p-2.5 rounded-xl bg-[#1A255C] hover:bg-[#202B61] border border-[#283677] hover:border-[#FFD230] text-left transition-all text-xs group"
-                  >
-                    <div className="font-bold text-[#F8FAFC] group-hover:text-[#FFD230] flex items-center gap-1">
-                      <span>🚀 Starting in 2h</span>
-                    </div>
-                    <p className="text-[10px] text-[#94A3B8] mt-0.5 line-clamp-1">Day-of-event alert</p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSelectPreset('venue_directions')}
-                    className="p-2.5 rounded-xl bg-[#1A255C] hover:bg-[#202B61] border border-[#283677] hover:border-[#4AB4A4] text-left transition-all text-xs group"
-                  >
-                    <div className="font-bold text-[#F8FAFC] group-hover:text-[#4AB4A4] flex items-center gap-1">
-                      <span>📍 Directions</span>
-                    </div>
-                    <p className="text-[10px] text-[#94A3B8] mt-0.5 line-clamp-1">Parking & cafe directions</p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSelectPreset('custom')}
-                    className="p-2.5 rounded-xl bg-[#1A255C] hover:bg-[#202B61] border border-[#283677] hover:border-[#9440DD] text-left transition-all text-xs group"
-                  >
-                    <div className="font-bold text-[#F8FAFC] group-hover:text-[#9440DD] flex items-center gap-1">
-                      <span>✍️ Custom Update</span>
-                    </div>
-                    <p className="text-[10px] text-[#94A3B8] mt-0.5 line-clamp-1">Manual announcement</p>
-                  </button>
-                </div>
-              </div>
-
-              {/* Recipient Audience Filter & Dual Channel Selectors */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-[#94A3B8] uppercase tracking-wider">
-                    Target Recipient Filter
-                  </label>
-                  <select
-                    value={recipientFilter}
-                    onChange={e => setRecipientFilter(e.target.value as any)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#10173E] border border-[#283677] text-[#F8FAFC] text-xs focus:outline-none focus:border-[#FF751F]"
-                  >
-                    <option value="all">All Registered Participants ({eventRegs.length} attendees)</option>
-                    <option value="confirmed_only">Confirmed Payment Only ({confirmedRegs.length} attendees)</option>
-                    <option value="pending_only">Pending Check-in Only ({pendingRegs.length} attendees)</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-[#94A3B8] uppercase tracking-wider">
-                    Notification Category
-                  </label>
-                  <select
-                    value={notificationType}
-                    onChange={e => setNotificationType(e.target.value as any)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#10173E] border border-[#283677] text-[#F8FAFC] text-xs focus:outline-none focus:border-[#FF751F]"
-                  >
-                    <option value="event_reminder">Event Countdown Reminder</option>
-                    <option value="custom_broadcast">Organizer Event Broadcast</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Subject Line Input */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#94A3B8] uppercase tracking-wider flex items-center justify-between">
-                  <span>Subject Line / Title</span>
-                  <span className="text-[11px] text-[#64748B] lowercase font-normal">{subject.length} characters</span>
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-[#64748B] absolute left-3.5 top-3" />
-                  <input
-                    type="text"
-                    value={subject}
-                    onChange={e => setSubject(e.target.value)}
-                    placeholder="Enter notification subject line..."
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#10173E] border border-[#283677] text-[#F8FAFC] text-xs sm:text-sm font-medium focus:outline-none focus:border-[#FF751F]"
-                  />
-                </div>
-              </div>
-
-              {/* Message Body & Placeholders */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-[#94A3B8] uppercase tracking-wider">
-                    Message Body (Dispatched on Email & WhatsApp)
-                  </label>
-                  <span className="text-[11px] text-[#64748B]">Insert dynamic tag:</span>
-                </div>
-
-                {/* Placeholders Toolbar */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {[
-                    { tag: '{name}', label: 'Attendee Name' },
-                    { tag: '{event_title}', label: 'Event Title' },
-                    { tag: '{event_venue}', label: 'Venue' },
-                    { tag: '{event_time}', label: 'Date/Time' },
-                    { tag: '{pax_count}', label: 'Pax Count' },
-                    { tag: '{qr_code}', label: 'QR Token' }
-                  ].map(item => (
-                    <button
-                      key={item.tag}
-                      type="button"
-                      onClick={() => insertPlaceholder(item.tag)}
-                      className="px-2 py-1 rounded-lg bg-[#1A255C] hover:bg-[#202B61] border border-[#283677] text-[11px] text-[#4AB4A4] font-mono transition-colors"
-                      title={`Insert ${item.label}`}
-                    >
-                      +{item.tag}
-                    </button>
-                  ))}
-                </div>
-
-                <textarea
-                  rows={5}
-                  value={message}
-                  onChange={e => setMessage(e.target.value)}
-                  placeholder="Compose notification message..."
-                  className="w-full p-4 rounded-xl bg-[#10173E] border border-[#283677] text-[#F8FAFC] text-xs sm:text-sm leading-relaxed focus:outline-none focus:border-[#FF751F] font-sans"
-                />
-              </div>
-
-              {/* Dispatch Channel Options & Fallback Notice */}
-              <div className="p-4 rounded-2xl bg-[#10173E] border border-[#202B61] space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#F8FAFC] uppercase tracking-wider">
-                    Active Delivery Channels
-                  </span>
-                  <span className="text-[11px] text-[#4AB4A4] font-semibold flex items-center gap-1">
-                    <Check className="w-3.5 h-3.5" /> Fail-Safe Fallback Active
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Email Channel */}
-                  <label className="p-3 rounded-xl bg-[#151E4D] border border-[#283677] flex items-start gap-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={enableEmail}
-                      disabled={true} // Email is guaranteed fallback, cannot be disabled
-                      className="w-4 h-4 rounded text-[#4AB4A4] bg-[#10173E] border-[#283677] mt-0.5"
-                    />
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <Mail className="w-3.5 h-3.5 text-[#4AB4A4]" />
-                        <span className="text-xs font-bold text-[#F8FAFC]">Email Notification</span>
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-[#4AB4A4]/20 text-[#4AB4A4] font-bold">Guaranteed</span>
-                      </div>
-                      <p className="text-[11px] text-[#94A3B8] mt-0.5">
-                        Dispatches scannable digital passes, QR codes, and calendar reminders to all registered email addresses.
-                      </p>
-                    </div>
-                  </label>
-
-                  {/* WhatsApp Channel temporarily commented out */}
-                  {/*
-                  <label className="p-3 rounded-xl bg-[#151E4D] border border-[#283677] flex items-start gap-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={enableWhatsApp}
-                      onChange={e => setEnableWhatsApp(e.target.checked)}
-                      className="w-4 h-4 rounded text-[#25D366] bg-[#10173E] border-[#283677] mt-0.5"
-                    />
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <MessageSquare className="w-3.5 h-3.5 text-[#25D366]" />
-                        <span className="text-xs font-bold text-[#F8FAFC]">WhatsApp Notification</span>
-                      </div>
-                      <p className="text-[11px] text-[#94A3B8] mt-0.5">
-                        Sends direct WhatsApp alerts with check-in details.
-                      </p>
-                    </div>
-                  </label>
-                  */}
-                </div>
-              </div>
-
-              {/* Toggles */}
-              <div className="p-4 rounded-2xl bg-[#10173E] border border-[#202B61] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <label className="flex items-center gap-2.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={includeQrPass}
-                    onChange={e => setIncludeQrPass(e.target.checked)}
-                    className="w-4 h-4 rounded text-[#FF751F] bg-[#10173E] border-[#283677] focus:ring-0"
-                  />
-                  <div>
-                    <span className="text-xs font-bold text-[#F8FAFC] block">Include Digital QR Pass</span>
-                    <span className="text-[11px] text-[#94A3B8]">Embeds attendee scannable entry QR image in the email</span>
-                  </div>
-                </label>
-
-                <label className="flex items-center gap-2.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={includeVenueMap}
-                    onChange={e => setIncludeVenueMap(e.target.checked)}
-                    className="w-4 h-4 rounded text-[#FF751F] bg-[#10173E] border-[#283677] focus:ring-0"
-                  />
-                  <div>
-                    <span className="text-xs font-bold text-[#F8FAFC] block">Include Venue Map Link</span>
-                    <span className="text-[11px] text-[#94A3B8]">Direct Google Maps navigation button</span>
-                  </div>
-                </label>
+              <div className="text-[11px] text-[#226F53] hidden md:flex items-center gap-1.5 font-bold tabular-nums">
+                <Mail className="w-3.5 h-3.5" />
+                <span>{targetRecipients.length} Inboxes Ready</span>
               </div>
             </div>
-          )}
 
-          {/* TAB 2: LIVE EMAIL PREVIEW */}
-          {activeTab === 'email_preview' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs text-[#94A3B8]">
-                <span className="flex items-center gap-1.5">
-                  <Info className="w-3.5 h-3.5 text-[#4AB4A4]" />
-                  Email preview for: <strong>{sampleAttendee.participantName} ({sampleAttendee.participantEmail})</strong>
-                </span>
-                <span className="text-[11px] text-[#64748B]">Subject: {subject}</span>
-              </div>
-
-              <div className="rounded-2xl border border-[#283677] overflow-hidden bg-[#10173E] p-2 sm:p-4">
-                <iframe
-                  title="Live Email Preview"
-                  srcDoc={previewHtml}
-                  className="w-full h-[450px] rounded-xl border border-[#202B61] bg-[#10173E]"
-                />
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: LIVE WHATSAPP PREVIEW (Temporarily commented out per request) */}
-          {/*
-          {activeTab === 'whatsapp_preview' && (
-            <div className="space-y-4">
-              ...
-            </div>
-          )}
-          */}
-
-          {/* TAB 4: RECIPIENTS & CHANNEL BREAKDOWN */}
-          {activeTab === 'recipients' && (
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <span className="text-[#94A3B8]">
-                  Targeting <strong>{targetRecipients.length}</strong> participants via authenticated SMTP email relay
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] px-2.5 py-1 rounded-lg bg-[#4AB4A4]/20 text-[#4AB4A4] font-bold">
-                    {targetRecipients.length} Email Inboxes Ready
-                  </span>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-[#283677] overflow-hidden">
-                <div className="max-h-[380px] overflow-y-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-[#10173E] text-[#94A3B8] border-b border-[#202B61] uppercase text-[10px] tracking-wider sticky top-0">
-                      <tr>
-                        <th className="p-3">Attendee Name</th>
-                        <th className="p-3">Email Address</th>
-                        <th className="p-3">Phone</th>
-                        <th className="p-3">Delivery Status</th>
-                        <th className="p-3 text-center">Pax</th>
-                        <th className="p-3 text-right">Pass Format</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#202B61]">
-                      {targetRecipients.length === 0 ? (
-                        <tr>
-                          <td colSpan={6} className="p-6 text-center text-[#94A3B8]">
-                            No participants match the selected filter.
-                          </td>
-                        </tr>
+            {/* Modal Body */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+              {/* Success Banner if Sent */}
+              <PopBanner show={Boolean(sendResult)}>
+                {sendResult && (
+                  <div
+                    className={`p-5 rounded-2xl border flex flex-col gap-3 ${
+                      sendResult.success
+                        ? 'bg-[#E6F4EE] border-[#226F53]/30 text-[#1B5E44]'
+                        : 'bg-[#FDE8E8] border-[#D61E26]/30 text-[#9B1C1C]'
+                    }`}
+                  >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      {sendResult.success ? (
+                        <CheckCircle2 className="w-5 h-5 text-[#226F53] shrink-0 mt-0.5" />
                       ) : (
-                        targetRecipients.map(r => (
-                          <tr key={r.id} className="hover:bg-white/[0.02]">
-                            <td className="p-3 font-bold text-[#F8FAFC]">
-                              {r.participantName}
-                            </td>
-                            <td className="p-3 text-[#94A3B8] font-mono text-[11px]">
-                              {r.participantEmail}
-                            </td>
-                            <td className="p-3 text-[#CBD5E1] text-[11px]">
-                              {r.participantPhone || <span className="text-[#64748B] italic">Not provided</span>}
-                            </td>
-                            <td className="p-3">
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#4AB4A4]/20 text-[#4AB4A4] text-[10px] font-bold">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#4AB4A4]" />
-                                SMTP Inbox Ready
-                              </span>
-                            </td>
-                            <td className="p-3 text-center font-bold text-[#FF751F]">
-                              {r.paxCount}
-                            </td>
-                            <td className="p-3 text-right">
-                              <span className="text-[10px] text-[#CBD5E1] font-mono">
-                                {includeQrPass ? 'Scannable QR' : 'Standard'}
-                              </span>
-                            </td>
-                          </tr>
-                        ))
+                        <AlertTriangle className="w-5 h-5 text-[#D61E26] shrink-0 mt-0.5" />
                       )}
-                    </tbody>
-                  </table>
+                      <div>
+                        <h4 className="text-sm font-heading font-bold text-[#1B1D2A]">
+                          {sendResult.success
+                            ? 'Push Notifications Dispatched Successfully!'
+                            : 'Email Dispatch Failed'}
+                        </h4>
+                        <p className="text-xs text-[#4A4C5C] mt-0.5">
+                          {sendResult.message}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setSendResult(null)}
+                      className="text-xs font-semibold text-[#6B6E80] hover:text-[#1B1D2A] p-1"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+
+                  {/* Delivery Stats Chips */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-[#226F53]/20 text-xs">
+                    <div className="p-2.5 rounded-xl bg-white border border-[#1B1D2A]/10 flex items-center justify-between">
+                      <span className="text-[#6B6E80] flex items-center gap-1.5">
+                        <Mail className="w-3.5 h-3.5 text-[#226F53]" />
+                        Email Dispatched
+                      </span>
+                      <span className="font-bold text-[#1B1D2A]">
+                        {sendResult.emailSentCount} / {sendResult.totalRecipients} Delivered
+                      </span>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-white border border-[#1B1D2A]/10 flex items-center justify-between">
+                      <span className="text-[#6B6E80] flex items-center gap-1.5">
+                        <QrCode className="w-3.5 h-3.5 text-[#E85D1A]" />
+                        Digital QR Passes
+                      </span>
+                      <span className="font-bold text-[#226F53]">
+                        Embedded in Email
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Attendee Delivery List */}
+                  {sendResult.recipients && sendResult.recipients.length > 0 && (
+                    <div className="pt-2 border-t border-[#226F53]/20 space-y-2">
+                      <div className="flex items-center justify-between text-[11px] text-[#4A4C5C] font-bold">
+                        <span>Attendee Outbound Records:</span>
+                        <span className="text-[#226F53]">
+                          {sendResult.emailSentCount} Delivered
+                        </span>
+                      </div>
+                      <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                        {sendResult.recipients.map((rec) => (
+                          <div
+                            key={rec.registrationId || rec.email}
+                            className="p-2.5 rounded-xl bg-white border border-[#1B1D2A]/10 flex items-center justify-between text-xs gap-2"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-bold text-[#1B1D2A] block truncate">{rec.name}</span>
+                              <span className="text-[10px] text-[#6B6E80] font-mono block truncate">
+                                {rec.email}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              {rec.emailSent ? (
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#E6F4EE] text-[#1B5E44] border border-[#226F53]/20 font-bold flex items-center gap-1">
+                                  <Check className="w-3 h-3 text-[#226F53]" /> Email Dispatched
+                                </span>
+                              ) : (
+                                <span
+                                  title={rec.statusSummary}
+                                  className="text-[10px] px-2 py-0.5 rounded-full bg-[#FDE8E8] text-[#9B1C1C] border border-[#D61E26]/20 font-bold flex items-center gap-1"
+                                >
+                                  <AlertTriangle className="w-3 h-3 text-[#D61E26]" /> {rec.email ? 'Failed' : 'No Email'}
+                                </span>
+                              )}
+                              {rec.emailPreviewUrl && (
+                                <a
+                                  href={rec.emailPreviewUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F7F1E3] text-[#182A5C] text-[10px] font-bold"
+                                >
+                                  <span>Preview</span>
+                                  <ExternalLink className="w-2.5 h-2.5" />
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  </div>
+                )}
+              </PopBanner>
+
+              <DirectionalTabPanel tabKey={activeTab} direction={tabDirection} axis="x">
+              {/* TAB 1: COMPOSE */}
+              {activeTab === 'compose' && (
+                <div className="space-y-5">
+                  {/* Presets Row */}
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-[#4A4C5C] flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-[#945D06]" />
+                      <span>Quick Message Presets</span>
+                    </label>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                      <motion.button
+                        type="button"
+                        whileHover={{ y: -2, scale: 1.02 }}
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_PLAYFUL}
+                        onClick={() => handleSelectPreset('reminder')}
+                        className="p-3 rounded-2xl bg-white hover:bg-[#F7F1E3] border border-[#1B1D2A]/12 hover:border-[#E85D1A]/50 text-left transition-colors text-xs group cursor-pointer"
+                      >
+                        <div className="font-bold text-[#1B1D2A] group-hover:text-[#E85D1A] flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5 text-[#E85D1A] shrink-0" />
+                          <span>Event Reminder</span>
+                        </div>
+                        <p className="text-[10px] text-[#6B6E80] mt-0.5 line-clamp-1">Upcoming meetup countdown</p>
+                      </motion.button>
+
+                      <motion.button
+                        type="button"
+                        whileHover={{ y: -2, scale: 1.02 }}
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_PLAYFUL}
+                        onClick={() => handleSelectPreset('qr_pass')}
+                        className="p-3 rounded-2xl bg-white hover:bg-[#F7F1E3] border border-[#1B1D2A]/12 hover:border-[#226F53]/50 text-left transition-colors text-xs group cursor-pointer"
+                      >
+                        <div className="font-bold text-[#1B1D2A] group-hover:text-[#226F53] flex items-center gap-1.5">
+                          <QrCode className="w-3.5 h-3.5 text-[#226F53] shrink-0" />
+                          <span>Resend Passes</span>
+                        </div>
+                        <p className="text-[10px] text-[#6B6E80] mt-0.5 line-clamp-1">Digital QR check-in pass</p>
+                      </motion.button>
+
+                      <motion.button
+                        type="button"
+                        whileHover={{ y: -2, scale: 1.02 }}
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_PLAYFUL}
+                        onClick={() => handleSelectPreset('starting_soon')}
+                        className="p-3 rounded-2xl bg-white hover:bg-[#F7F1E3] border border-[#1B1D2A]/12 hover:border-[#945D06]/50 text-left transition-colors text-xs group cursor-pointer"
+                      >
+                        <div className="font-bold text-[#1B1D2A] group-hover:text-[#945D06] flex items-center gap-1.5">
+                          <Bell className="w-3.5 h-3.5 text-[#945D06] shrink-0" />
+                          <span>Starting in 2h</span>
+                        </div>
+                        <p className="text-[10px] text-[#6B6E80] mt-0.5 line-clamp-1">Day-of-event alert</p>
+                      </motion.button>
+
+                      <motion.button
+                        type="button"
+                        whileHover={{ y: -2, scale: 1.02 }}
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_PLAYFUL}
+                        onClick={() => handleSelectPreset('venue_directions')}
+                        className="p-3 rounded-2xl bg-white hover:bg-[#F7F1E3] border border-[#1B1D2A]/12 hover:border-[#226F53]/50 text-left transition-colors text-xs group cursor-pointer"
+                      >
+                        <div className="font-bold text-[#1B1D2A] group-hover:text-[#226F53] flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-[#226F53] shrink-0" />
+                          <span>Directions</span>
+                        </div>
+                        <p className="text-[10px] text-[#6B6E80] mt-0.5 line-clamp-1">Parking &amp; cafe directions</p>
+                      </motion.button>
+
+                      <motion.button
+                        type="button"
+                        whileHover={{ y: -2, scale: 1.02 }}
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_PLAYFUL}
+                        onClick={() => handleSelectPreset('custom')}
+                        className="p-3 rounded-2xl bg-white hover:bg-[#F7F1E3] border border-[#1B1D2A]/12 hover:border-[#182A5C]/50 text-left transition-colors text-xs group cursor-pointer"
+                      >
+                        <div className="font-bold text-[#1B1D2A] group-hover:text-[#182A5C] flex items-center gap-1.5">
+                          <Edit3 className="w-3.5 h-3.5 text-[#182A5C] shrink-0" />
+                          <span>Custom Update</span>
+                        </div>
+                        <p className="text-[10px] text-[#6B6E80] mt-0.5 line-clamp-1">Manual announcement</p>
+                      </motion.button>
+                    </div>
+                  </div>
+
+                  {/* Recipient Audience Filter & Dual Channel Selectors */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#4A4C5C]">
+                        Target Recipient Filter
+                      </label>
+                      <select
+                        value={recipientFilter}
+                        onChange={e => setRecipientFilter(e.target.value as any)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#1B1D2A]/16 text-[#1B1D2A] text-xs font-medium focus:outline-none focus:border-[#182A5C]"
+                      >
+                        <option value="all">All Registered Participants ({eventRegs.length} attendees)</option>
+                        <option value="confirmed_only">Confirmed Payment Only ({confirmedRegs.length} attendees)</option>
+                        <option value="pending_only">Pending Check-in Only ({pendingRegs.length} attendees)</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#4A4C5C]">
+                        Notification Category
+                      </label>
+                      <select
+                        value={notificationType}
+                        onChange={e => setNotificationType(e.target.value as any)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#1B1D2A]/16 text-[#1B1D2A] text-xs font-medium focus:outline-none focus:border-[#182A5C]"
+                      >
+                        <option value="event_reminder">Event Countdown Reminder</option>
+                        <option value="custom_broadcast">Organizer Event Broadcast</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Subject Line Input */}
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-[#4A4C5C] flex items-center justify-between">
+                      <span>Subject Line</span>
+                      <span className="text-[11px] text-[#8C8F9E] font-normal">{subject.length} characters</span>
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-[#8C8F9E] absolute left-3.5 top-3" />
+                      <input
+                        type="text"
+                        value={subject}
+                        onChange={e => setSubject(e.target.value)}
+                        placeholder="Enter notification subject line..."
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-[#1B1D2A]/16 text-[#1B1D2A] text-xs sm:text-sm font-medium focus:outline-none focus:border-[#182A5C]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Message Body & Placeholders */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-[#4A4C5C]">
+                        Message Body (Sent via Email)
+                      </label>
+                      <span className="text-[11px] text-[#8C8F9E]">Insert dynamic tag:</span>
+                    </div>
+
+                    {/* Placeholders Toolbar */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[
+                        { tag: '{name}', label: 'Attendee Name' },
+                        { tag: '{event_title}', label: 'Event Title' },
+                        { tag: '{event_venue}', label: 'Venue' },
+                        { tag: '{event_time}', label: 'Date/Time' },
+                        { tag: '{pax_count}', label: 'Pax Count' },
+                        { tag: '{qr_code}', label: 'QR Token' }
+                      ].map(item => (
+                        <motion.button
+                          key={item.tag}
+                          type="button"
+                          whileHover={{ y: -1, scale: 1.04 }}
+                          whileTap={{ scale: 0.93 }}
+                          transition={SPRING_PLAYFUL}
+                          onClick={() => insertPlaceholder(item.tag)}
+                          className="px-2.5 py-1 rounded-full bg-[#F7F1E3] hover:bg-[#EFE7D4] border border-[#1B1D2A]/12 text-[11px] text-[#226F53] font-mono font-semibold transition-colors cursor-pointer"
+                          title={`Insert ${item.label}`}
+                        >
+                          +{item.tag}
+                        </motion.button>
+                      ))}
+                    </div>
+
+                    <textarea
+                      rows={5}
+                      value={message}
+                      onChange={e => setMessage(e.target.value)}
+                      placeholder="Compose notification message..."
+                      className="w-full p-4 rounded-xl bg-white border border-[#1B1D2A]/16 text-[#1B1D2A] text-xs sm:text-sm leading-relaxed focus:outline-none focus:border-[#182A5C] font-sans"
+                    />
+                  </div>
+
+                  {/* Dispatch Channel Options */}
+                  <div className="p-4 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#1B1D2A]">
+                        Delivery Channel
+                      </span>
+                      <span className="text-[11px] text-[#226F53] font-bold flex items-center gap-1">
+                        <Check className="w-3.5 h-3.5" /> Active
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {/* Email Channel */}
+                      <label className="p-3.5 rounded-xl bg-white border border-[#1B1D2A]/10 flex items-start gap-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={enableEmail}
+                          disabled={true}
+                          className="w-4 h-4 rounded text-[#226F53] border-[#1B1D2A]/20 mt-0.5"
+                        />
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <Mail className="w-3.5 h-3.5 text-[#226F53]" />
+                            <span className="text-xs font-bold text-[#1B1D2A]">Email Notification</span>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#E6F4EE] text-[#1B5E44] font-bold">Primary</span>
+                          </div>
+                          <p className="text-[11px] text-[#6B6E80] mt-0.5">
+                            Dispatches scannable digital passes, QR codes, and calendar reminders to all registered email addresses.
+                          </p>
+                        </div>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Toggles */}
+                  <div className="p-4 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <label className="flex items-center gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={includeQrPass}
+                        onChange={e => setIncludeQrPass(e.target.checked)}
+                        className="w-4 h-4 rounded accent-[#182A5C]"
+                      />
+                      <div>
+                        <span className="text-xs font-bold text-[#1B1D2A] block">Include Digital QR Pass</span>
+                        <span className="text-[11px] text-[#6B6E80]">Embeds attendee scannable entry QR image in the email</span>
+                      </div>
+                    </label>
+
+                    <label className="flex items-center gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={includeVenueMap}
+                        onChange={e => setIncludeVenueMap(e.target.checked)}
+                        className="w-4 h-4 rounded accent-[#182A5C]"
+                      />
+                      <div>
+                        <span className="text-xs font-bold text-[#1B1D2A] block">Include Venue Map Link</span>
+                        <span className="text-[11px] text-[#6B6E80]">Direct Google Maps navigation button</span>
+                      </div>
+                    </label>
+                  </div>
                 </div>
+              )}
+
+              {/* TAB 2: LIVE EMAIL PREVIEW */}
+              {activeTab === 'email_preview' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between text-xs text-[#6B6E80]">
+                    <span className="flex items-center gap-1.5">
+                      <Info className="w-3.5 h-3.5 text-[#226F53]" />
+                      Email preview for: <strong className="text-[#1B1D2A]">{sampleAttendee.participantName} ({sampleAttendee.participantEmail})</strong>
+                    </span>
+                    <span className="text-[11px] text-[#8C8F9E]">Subject: {subject}</span>
+                  </div>
+
+                  <div className="rounded-2xl border border-[#1B1D2A]/12 overflow-hidden bg-[#F7F1E3] p-2 sm:p-4">
+                    <iframe
+                      title="Live Email Preview"
+                      srcDoc={previewHtml}
+                      className="w-full h-[450px] rounded-xl border border-[#1B1D2A]/10 bg-white"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 4: RECIPIENTS & CHANNEL BREAKDOWN */}
+              {activeTab === 'recipients' && (
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <span className="text-[#4A4C5C]">
+                      Targeting <strong className="text-[#1B1D2A]">{targetRecipients.length}</strong> participants via email
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] px-3 py-1 rounded-full bg-[#E6F4EE] text-[#1B5E44] border border-[#226F53]/25 font-bold">
+                        {targetRecipients.length} Email Inboxes Ready
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-[#1B1D2A]/12 overflow-hidden bg-white">
+                    <div className="max-h-[380px] overflow-y-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#F7F1E3] text-[#4A4C5C] border-b border-[#1B1D2A]/10 font-bold text-[11px] sticky top-0">
+                          <tr>
+                            <th className="p-3">Attendee Name</th>
+                            <th className="p-3">Email Address</th>
+                            <th className="p-3">Phone</th>
+                            <th className="p-3">Delivery Status</th>
+                            <th className="p-3 text-center">Pax</th>
+                            <th className="p-3 text-right">Pass Format</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#1B1D2A]/8">
+                          {targetRecipients.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="p-6 text-center text-[#6B6E80]">
+                                No participants match the selected filter.
+                              </td>
+                            </tr>
+                          ) : (
+                            targetRecipients.map(r => (
+                              <tr key={r.id} className="hover:bg-[#FDFCF4]">
+                                <td className="p-3 font-bold text-[#1B1D2A]">
+                                  {r.participantName}
+                                </td>
+                                <td className="p-3 text-[#4A4C5C] font-mono text-[11px]">
+                                  {r.participantEmail}
+                                </td>
+                                <td className="p-3 text-[#4A4C5C] text-[11px]">
+                                  {r.participantPhone || <span className="text-[#8C8F9E] italic">Not provided</span>}
+                                </td>
+                                <td className="p-3">
+                                  <span className="text-[11px] text-[#226F53] font-bold">
+                                    Email Inbox Ready
+                                  </span>
+                                </td>
+                                <td className="p-3 text-center font-bold text-[#E85D1A] tabular-nums">
+                                  {r.paxCount}
+                                </td>
+                                <td className="p-3 text-right">
+                                  <span className="text-[10px] text-[#4A4C5C] font-mono">
+                                    {includeQrPass ? 'Scannable QR' : 'Standard'}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+              </DirectionalTabPanel>
+            </div>
+
+            {/* Modal Bottom Footer Actions */}
+            <div className="p-5 bg-[#F7F1E3] border-t border-[#1B1D2A]/10 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
+              <div className="text-xs text-[#4A4C5C] flex items-center gap-2">
+                <QrCode className="w-4 h-4 text-[#226F53]" />
+                <span className="tabular-nums">
+                  Targeting <strong className="text-[#1B1D2A]">{targetRecipients.length}</strong> participants via email with digital QR passes
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2.5 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="flex-1 sm:flex-none btn-tactile-cream px-5 py-2.5 text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+
+                <motion.button
+                  type="button"
+                  id="btn-confirm-send-broadcast"
+                  whileHover={{ y: -2, scale: 1.02 }}
+                  whileTap={{ scale: 0.96 }}
+                  transition={SPRING_PLAYFUL}
+                  disabled={isSending || targetRecipients.length === 0}
+                  onClick={handleSendBroadcast}
+                  className="flex-1 sm:flex-none btn-tactile-orange px-6 py-2.5 text-xs flex items-center justify-center gap-2 disabled:opacity-45 cursor-pointer"
+                >
+                  {isSending ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                      <span>Sending Emails...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-4 h-4" />
+                      <span className="tabular-nums">Send Email to {targetRecipients.length} Attendees</span>
+                    </>
+                  )}
+                </motion.button>
               </div>
             </div>
-          )}
-        </div>
-
-        {/* Modal Bottom Footer Actions */}
-        <div className="p-5 bg-[#10173E] border-t border-[#202B61] flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
-          <div className="text-xs text-[#94A3B8] flex items-center gap-2">
-            <QrCode className="w-4 h-4 text-[#4AB4A4]" />
-            <span>
-              Targeting <strong>{targetRecipients.length}</strong> participants via authenticated SMTP email relay with digital QR passes
-            </span>
           </div>
-
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
-            <button
-              onClick={onClose}
-              className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-[#1A255C] hover:bg-[#202B61] text-[#94A3B8] hover:text-[#F8FAFC] font-bold text-xs transition-colors"
-            >
-              Cancel
-            </button>
-
-            <button
-              id="btn-confirm-send-broadcast"
-              disabled={isSending || targetRecipients.length === 0}
-              onClick={handleSendBroadcast}
-              className={`flex-1 sm:flex-none px-6 py-2.5 rounded-xl font-heading font-bold text-xs flex items-center justify-center gap-2 shadow-lg transition-all ${
-                isSending || targetRecipients.length === 0
-                  ? 'bg-[#202B61] text-[#64748B] cursor-not-allowed'
-                  : 'bg-gradient-to-r from-[#FF751F] to-[#E66310] hover:from-[#FF8A3D] hover:to-[#FF751F] text-white shadow-[#FF751F]/30'
-              }`}
-            >
-              {isSending ? (
-                <>
-                  <div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                  <span>Transmitting Real Emails...</span>
-                </>
-              ) : (
-                <>
-                  <Send className="w-4 h-4" />
-                  <span>Push Email to {targetRecipients.length} Attendees</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+        </SmoothAccordion>
+    </AdminModal>
   );
 };

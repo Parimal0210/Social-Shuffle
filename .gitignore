@@ -7,4 +7,11 @@ coverage/
 .env*
 !.env.example
 backend-spring-boot-mongodb/
+target/
+Social-Shuffle-Backend/target/
+*.jar
+*.class
 src/data/db/.ethereal_account.json
+src/data/db/.session_secret
+src/data/db/communications_config.json
+src/data/db/razorpay_config.json

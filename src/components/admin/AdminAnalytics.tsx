@@ -6,7 +6,6 @@ import {
   Dices,
   IndianRupee,
   Calendar,
-  Sparkles,
   Clock,
   Eye,
   CheckCircle2,
@@ -19,7 +18,11 @@ import {
   CalendarDays,
   ArrowUpRight,
   ArrowDownRight,
-  Wallet
+  Wallet,
+  Repeat,
+  Activity,
+  ChevronDown,
+  Trophy
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -35,6 +38,16 @@ import {
   Tooltip
 } from 'recharts';
 import { useApp } from '../../context/AppContext';
+import { matchLibraryGame } from '../../data/bggCatalog';
+import { motion } from 'motion/react';
+import {
+  EASE_SETTLE,
+  SPRING_PLAYFUL,
+  SPRING_POP,
+  AnimatedBar,
+  AnimatedNumber,
+  SmoothAccordion
+} from '../common/MotionPrimitives';
 
 interface MonthlyRevenueRecord {
   monthKey: string;
@@ -52,15 +65,43 @@ interface MonthlyRevenueRecord {
   status: 'Settled' | 'Current';
 }
 
+const ANALYTICS_SECTION_KEYS = [
+  'topRepeatingShufflers',
+  'topFrequentAppUsers',
+  'topConqueredGames',
+  'revenueTrends',
+  'daywiseRegistrations',
+  'growthForecast',
+  'tabTelemetry',
+  'communitySummary',
+  'localityDistribution',
+  'popularGames'
+] as const;
+
+const createInitialCollapsedSections = (): Record<string, boolean> => {
+  const map: Record<string, boolean> = {};
+  ANALYTICS_SECTION_KEYS.forEach(key => {
+    map[key] = true;
+  });
+  return map;
+};
+
+const normalizeGameTitle = (title: string): string =>
+  title.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+
 export const AdminAnalytics: React.FC = () => {
   const {
     participants,
     registrations,
     events,
     games,
+    feedbackList,
+    reportsList,
+    volunteersList,
     tabVisits,
     loginsTodayCount,
-    loginsThisMonthCount
+    loginsThisMonthCount,
+    loginLogs
   } = useApp();
 
   // Tab & Timeframe Filters
@@ -71,6 +112,12 @@ export const AdminAnalytics: React.FC = () => {
   // Revenue Chart Controls (Recharts)
   const [revenueChartMode, setRevenueChartMode] = useState<'revenue' | 'composed' | 'growth'>('revenue');
   const [revenueTimeRange, setRevenueTimeRange] = useState<'6m' | '12m'>('6m');
+
+  // Collapsible Analytics Sections (every section collapsed by default)
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(createInitialCollapsedSections);
+  const toggleSection = (key: string) => {
+    setCollapsedSections(prev => ({ ...prev, [key]: !prev[key] }));
+  };
 
   // Current Month & Daywise Participant Registration Analysis
   const now = new Date();
@@ -356,6 +403,561 @@ export const AdminAnalytics: React.FC = () => {
     ? Math.round(eventFillStats.reduce((acc, s) => acc + s.fillRate, 0) / eventFillStats.length)
     : 92;
 
+  // Top 10 Shufflers using the application frequently (from live loginLogs + activity)
+  const topFrequentAppUsers = useMemo(() => {
+    const byEmail = new Map(participants.map(p => [p.email.trim().toLowerCase(), p]));
+    const byName = new Map(participants.map(p => [p.name.trim().toLowerCase(), p]));
+
+    const userMap = new Map<
+      string,
+      {
+        key: string;
+        name: string;
+        email: string;
+        area: string;
+        avatar?: string;
+        appSessions: number;
+        lastActiveDate: string;
+        totalEventsAttended: number;
+        totalRegistrations: number;
+      }
+    >();
+
+    (loginLogs || []).forEach(log => {
+      if (log.role === 'admin') return;
+      const emailKey = (log.email || '').trim().toLowerCase();
+      const nameKey = (log.name || '').trim().toLowerCase();
+      const key = emailKey || nameKey || log.userId;
+      if (!key) return;
+
+      const matched =
+        (emailKey ? byEmail.get(emailKey) : undefined) ??
+        (nameKey ? byName.get(nameKey) : undefined);
+      const existing = userMap.get(key);
+      if (existing) {
+        existing.appSessions += 1;
+        if (log.date && log.date > existing.lastActiveDate) {
+          existing.lastActiveDate = log.date;
+        }
+      } else {
+        userMap.set(key, {
+          key,
+          name: matched?.name || log.name || 'Shuffler',
+          email: matched?.email || log.email || '',
+          area: matched?.area || 'Pune',
+          avatar: matched?.avatar,
+          appSessions: 1,
+          lastActiveDate: log.date || '',
+          totalEventsAttended: matched?.totalEventsAttended || 0,
+          totalRegistrations: matched?.totalRegistrations || 0
+        });
+      }
+    });
+
+    // Include registered participants not yet in loginLogs if needed to fill top 10
+    participants.forEach(p => {
+      const emailKey = p.email.trim().toLowerCase();
+      const nameKey = p.name.trim().toLowerCase();
+      if (!userMap.has(emailKey) && !userMap.has(nameKey) && (p.totalRegistrations > 0 || p.totalEventsAttended > 0)) {
+        userMap.set(emailKey || p.id, {
+          key: emailKey || p.id,
+          name: p.name,
+          email: p.email,
+          area: p.area || 'Pune',
+          avatar: p.avatar,
+          appSessions: 0,
+          lastActiveDate: p.joinedDate || '',
+          totalEventsAttended: p.totalEventsAttended || 0,
+          totalRegistrations: p.totalRegistrations || 0
+        });
+      }
+    });
+
+    return Array.from(userMap.values())
+      .sort((a, b) => {
+        if (b.appSessions !== a.appSessions) return b.appSessions - a.appSessions;
+        const scoreA = a.totalRegistrations * 2 + a.totalEventsAttended;
+        const scoreB = b.totalRegistrations * 2 + b.totalEventsAttended;
+        return scoreB - scoreA;
+      })
+      .slice(0, 10);
+  }, [loginLogs, participants]);
+
+  // Top 10 Repeating Shufflers (2+ registrations or meetups attended)
+  const topRepeatingShufflers = useMemo(() => {
+    const regsByParticipant = new Map<string, typeof registrations>();
+    const regsByEmail = new Map<string, typeof registrations>();
+
+    registrations.forEach(r => {
+      if (r.attendanceStatus === 'Cancelled') return;
+      if (r.participantId) {
+        const list = regsByParticipant.get(r.participantId) || [];
+        list.push(r);
+        regsByParticipant.set(r.participantId, list);
+      }
+      const emailKey = (r.participantEmail || '').trim().toLowerCase();
+      if (emailKey) {
+        const list = regsByEmail.get(emailKey) || [];
+        list.push(r);
+        regsByEmail.set(emailKey, list);
+      }
+    });
+
+    return participants
+      .map(p => {
+        const emailKey = p.email.trim().toLowerCase();
+        const combinedMap = new Map<string, (typeof registrations)[number]>();
+        (regsByParticipant.get(p.id) || []).forEach(r => combinedMap.set(r.id, r));
+        (regsByEmail.get(emailKey) || []).forEach(r => combinedMap.set(r.id, r));
+        const pRegs = Array.from(combinedMap.values());
+
+        const liveCheckedInEvents = new Set(
+          pRegs.filter(r => r.attendanceStatus === 'Checked In').map(r => r.eventId)
+        ).size;
+        const eventsAttended = Math.max(p.totalEventsAttended || 0, liveCheckedInEvents);
+        const totalBookings = Math.max(p.totalRegistrations || 0, pRegs.length);
+        const gamesCount = (p.gamesPlayedIds || []).length;
+
+        return {
+          id: p.id,
+          name: p.name,
+          email: p.email,
+          area: p.area || 'Pune',
+          avatar: p.avatar,
+          eventsAttended,
+          totalBookings,
+          paxBrought: p.totalPaxBrought || 0,
+          venuesCount: (p.venuesVisited || []).length,
+          gamesCount
+        };
+      })
+      .filter(p => p.eventsAttended >= 2 || p.totalBookings >= 2)
+      .sort((a, b) => {
+        if (b.eventsAttended !== a.eventsAttended) return b.eventsAttended - a.eventsAttended;
+        if (b.totalBookings !== a.totalBookings) return b.totalBookings - a.totalBookings;
+        return b.paxBrought - a.paxBrought;
+      })
+      .slice(0, 10);
+  }, [participants, registrations]);
+
+  // Unified Comprehensive Intelligence across Participants, Events, Registrations, Passport Conquests, Games, Feedback, Reports & Volunteers
+  const communityIntelligence = useMemo(() => {
+    const gamesById = new Map(games.map(g => [g.id, g]));
+    const regsByParticipantId = new Map<string, typeof registrations>();
+    const regsByEmail = new Map<string, typeof registrations>();
+    const regsByEventId = new Map<string, typeof registrations>();
+
+    let cancelledRegs = 0;
+    let checkedInRegs = 0;
+    let noShowRegs = 0;
+    let activeRegsCount = 0;
+    let totalPaxAllActive = 0;
+    let groupBookingsCount = 0;
+    let confirmedPaidRegs = 0;
+    let confirmedTicketRevenue = 0;
+
+    registrations.forEach(r => {
+      if (r.eventId) {
+        const list = regsByEventId.get(r.eventId) || [];
+        list.push(r);
+        regsByEventId.set(r.eventId, list);
+      }
+      if (r.participantId) {
+        const list = regsByParticipantId.get(r.participantId) || [];
+        list.push(r);
+        regsByParticipantId.set(r.participantId, list);
+      }
+      const em = (r.participantEmail || '').trim().toLowerCase();
+      if (em) {
+        const list = regsByEmail.get(em) || [];
+        list.push(r);
+        regsByEmail.set(em, list);
+      }
+
+      if (r.attendanceStatus === 'Cancelled') {
+        cancelledRegs += 1;
+        return;
+      }
+      activeRegsCount += 1;
+      const pax = r.paxCount || 1;
+      totalPaxAllActive += pax;
+      if (pax > 1) groupBookingsCount += 1;
+      if (r.attendanceStatus === 'Checked In') checkedInRegs += 1;
+      if (r.attendanceStatus === 'No Show') noShowRegs += 1;
+      if (r.paymentStatus === 'Confirmed') {
+        confirmedPaidRegs += 1;
+        confirmedTicketRevenue += r.amountPaid && r.amountPaid > 0 ? r.amountPaid : pax * 350;
+      }
+    });
+
+    const totalRegsCount = registrations.length;
+    const cancellationRate = totalRegsCount > 0 ? Math.round((cancelledRegs / totalRegsCount) * 100) : 0;
+    const avgPaxPerBooking = activeRegsCount > 0 ? Number((totalPaxAllActive / activeRegsCount).toFixed(1)) : 1;
+    const settledAttendanceBase = checkedInRegs + noShowRegs;
+    const checkInReliabilityRate =
+      settledAttendanceBase > 0
+        ? Math.round((checkedInRegs / settledAttendanceBase) * 100)
+        : activeRegsCount > 0
+          ? Math.round((checkedInRegs / activeRegsCount) * 100)
+          : 0;
+
+    // 1. Top 10 Participants who Conquered Most Games + Global Passport Analytics
+    let totalConqueredAcrossCommunity = 0;
+    let passportAdoptersCount = 0;
+    const outsideGameCounts = new Map<string, { name: string; count: number; genre: string }>();
+    const conqueredGenreCounts = new Map<string, number>();
+
+    const allConquerors = participants
+      .map(p => {
+        const libIdSet = new Set<string>(p.gamesPlayedIds || []);
+        const outsideByNorm = new Map<string, { name: string; genre: string }>();
+        const genreCounts = new Map<string, number>();
+
+        const pRegs = new Map<string, (typeof registrations)[number]>();
+        (regsByParticipantId.get(p.id) || []).forEach(r => pRegs.set(r.id, r));
+        const emKey = p.email.trim().toLowerCase();
+        (regsByEmail.get(emKey) || []).forEach(r => pRegs.set(r.id, r));
+        pRegs.forEach(r => {
+          if (r.attendanceStatus !== 'Cancelled') {
+            (r.gamesPlayed || []).forEach(gid => libIdSet.add(gid));
+          }
+        });
+
+        (p.conqueredGames || []).forEach(entry => {
+          const matchedLib =
+            (entry.libraryGameId ? gamesById.get(entry.libraryGameId) : undefined) ||
+            matchLibraryGame(entry.name || '', games);
+          if (matchedLib) {
+            libIdSet.add(matchedLib.id);
+            const g = matchedLib.category || entry.genre || 'Strategy';
+            genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
+            conqueredGenreCounts.set(g, (conqueredGenreCounts.get(g) || 0) + 1);
+          } else {
+            const norm = normalizeGameTitle(entry.name || '');
+            if (!norm) return;
+            const g = entry.genre || 'Strategy';
+            if (!outsideByNorm.has(norm)) {
+              outsideByNorm.set(norm, { name: entry.name.trim(), genre: g });
+              genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
+              conqueredGenreCounts.set(g, (conqueredGenreCounts.get(g) || 0) + 1);
+              const existingOutside = outsideGameCounts.get(norm);
+              if (existingOutside) {
+                existingOutside.count += 1;
+              } else {
+                outsideGameCounts.set(norm, { name: entry.name.trim(), count: 1, genre: g });
+              }
+            }
+          }
+        });
+
+        libIdSet.forEach(gid => {
+          const libGame = gamesById.get(gid);
+          if (libGame) {
+            const g = libGame.category || 'Strategy';
+            if (!genreCounts.has(g)) {
+              genreCounts.set(g, 1);
+            }
+            conqueredGenreCounts.set(g, (conqueredGenreCounts.get(g) || 0) + 1);
+          }
+        });
+
+        const libraryCount = libIdSet.size;
+        const outsideCount = outsideByNorm.size;
+        const totalConquered = libraryCount + outsideCount;
+        if (totalConquered > 0) {
+          passportAdoptersCount += 1;
+          totalConqueredAcrossCommunity += totalConquered;
+        }
+
+        const topGenreEntry = Array.from(genreCounts.entries()).sort((a, b) => b[1] - a[1])[0];
+        const libraryCoveragePct = games.length > 0 ? Math.min(100, Math.round((libraryCount / games.length) * 100)) : 0;
+
+        return {
+          id: p.id,
+          name: p.name,
+          area: p.area || 'Pune',
+          avatar: p.avatar,
+          libraryCount,
+          outsideCount,
+          totalConquered,
+          libraryCoveragePct,
+          topGenre: topGenreEntry ? topGenreEntry[0] : 'Strategy',
+          eventsAttended: p.totalEventsAttended || 0
+        };
+      })
+      .filter(item => item.totalConquered > 0)
+      .sort((a, b) => {
+        if (b.totalConquered !== a.totalConquered) return b.totalConquered - a.totalConquered;
+        if (b.libraryCount !== a.libraryCount) return b.libraryCount - a.libraryCount;
+        if (b.eventsAttended !== a.eventsAttended) return b.eventsAttended - a.eventsAttended;
+        return a.name.localeCompare(b.name);
+      });
+
+    const topConqueredParticipants = allConquerors.slice(0, 10);
+    const passportAdoptionRate = participants.length > 0 ? Math.round((passportAdoptersCount / participants.length) * 100) : 0;
+    const topOutsideGames = Array.from(outsideGameCounts.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 3);
+    const topConqueredGenre = Array.from(conqueredGenreCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Strategy';
+
+    // 2. Event Day / Time Slot / Area Supply-vs-Demand Modeling
+    const slotStats = new Map<
+      string,
+      {
+        label: string;
+        dayName: string;
+        timeWindow: string;
+        eventsCount: number;
+        totalPax: number;
+        totalCap: number;
+        checkedIn: number;
+        cancelled: number;
+        totalRegs: number;
+      }
+    >();
+    const areaSupply = new Map<string, { area: string; eventsCount: number; totalPax: number; totalCap: number; bestEventLabel: string; bestFill: number }>();
+    let weekendEventsCount = 0;
+    let weekdayEventsCount = 0;
+    let totalEventTicketSum = 0;
+    let maxBookedPax = 0;
+    let totalBookedPaxAllEvents = 0;
+
+    allEventsForAnalysis.forEach(ev => {
+      const evRegs = regsByEventId.get(ev.id) || [];
+      const activeEvRegs = evRegs.filter(r => r.attendanceStatus !== 'Cancelled');
+      const cancelledEvRegs = evRegs.length - activeEvRegs.length;
+      const checkedInEvRegs = activeEvRegs.filter(r => r.attendanceStatus === 'Checked In').length;
+      const paxBooked = activeEvRegs.reduce((sum, r) => sum + (r.paxCount || 1), 0);
+      const cap = ev.capacity || 50;
+      const fill = Math.min(100, Math.round((paxBooked / cap) * 100));
+
+      totalEventTicketSum += ev.ticketPrice || 350;
+      totalBookedPaxAllEvents += paxBooked;
+      if (paxBooked > maxBookedPax) maxBookedPax = paxBooked;
+
+      // Determine day of week
+      let dayName = 'Sunday';
+      let isWeekend = true;
+      if (ev.date) {
+        const dt = new Date(ev.date + 'T00:00:00');
+        if (!isNaN(dt.getTime())) {
+          dayName = dt.toLocaleDateString('en-US', { weekday: 'long' });
+          isWeekend = dt.getDay() === 0 || dt.getDay() === 6;
+        }
+      } else if (ev.time) {
+        const lower = ev.time.toLowerCase();
+        if (lower.includes('sat')) dayName = 'Saturday';
+        else if (lower.includes('thu')) { dayName = 'Thursday'; isWeekend = false; }
+        else if (lower.includes('fri')) { dayName = 'Friday'; isWeekend = false; }
+        else if (lower.includes('wed')) { dayName = 'Wednesday'; isWeekend = false; }
+      }
+      if (isWeekend) weekendEventsCount += 1;
+      else weekdayEventsCount += 1;
+
+      const cleanedTime = (ev.time || '4:00 PM – 7:30 PM').replace(/^(sunday|saturday|monday|tuesday|wednesday|thursday|friday),?\s*/i, '').trim();
+      const slotKey = `${dayName} · ${cleanedTime}`;
+      const existingSlot = slotStats.get(slotKey) || {
+        label: `${dayName}, ${cleanedTime}`,
+        dayName,
+        timeWindow: cleanedTime,
+        eventsCount: 0,
+        totalPax: 0,
+        totalCap: 0,
+        checkedIn: 0,
+        cancelled: 0,
+        totalRegs: 0
+      };
+      existingSlot.eventsCount += 1;
+      existingSlot.totalPax += paxBooked;
+      existingSlot.totalCap += cap;
+      existingSlot.checkedIn += checkedInEvRegs;
+      existingSlot.cancelled += cancelledEvRegs;
+      existingSlot.totalRegs += evRegs.length;
+      slotStats.set(slotKey, existingSlot);
+
+      const evArea = ev.area || 'Koregaon Park';
+      const existingArea = areaSupply.get(evArea) || {
+        area: evArea,
+        eventsCount: 0,
+        totalPax: 0,
+        totalCap: 0,
+        bestEventLabel: `#${ev.number || ev.id} at ${ev.venue}`,
+        bestFill: fill
+      };
+      existingArea.eventsCount += 1;
+      existingArea.totalPax += paxBooked;
+      existingArea.totalCap += cap;
+      if (fill >= existingArea.bestFill) {
+        existingArea.bestFill = fill;
+        existingArea.bestEventLabel = `#${ev.number || ev.id} at ${ev.venue} (${fill}% full)`;
+      }
+      areaSupply.set(evArea, existingArea);
+    });
+
+    const rankedSlots = Array.from(slotStats.values())
+      .map(s => {
+        const fillRate = s.totalCap > 0 ? Math.min(100, Math.round((s.totalPax / s.totalCap) * 100)) : 0;
+        const cancelPct = s.totalRegs > 0 ? Number(((s.cancelled / s.totalRegs) * 100).toFixed(1)) : 0;
+        const activeCount = Math.max(1, s.totalRegs - s.cancelled);
+        const arrivalRate = s.totalRegs > 0 ? Math.round((s.checkedIn / activeCount) * 100) : 0;
+        return { ...s, fillRate, cancelPct, arrivalRate };
+      })
+      .sort((a, b) => {
+        if (b.fillRate !== a.fillRate) return b.fillRate - a.fillRate;
+        return b.totalPax - a.totalPax;
+      });
+
+    const primarySlot = rankedSlots[0] || {
+      label: 'Sunday, 4:00 PM – 7:30 PM',
+      dayName: 'Sunday',
+      timeWindow: '4:00 PM – 7:30 PM',
+      eventsCount: 0,
+      totalPax: 0,
+      totalCap: 0,
+      fillRate: averageFillRate,
+      cancelPct: cancellationRate,
+      arrivalRate: checkInReliabilityRate
+    };
+    const secondarySlot = rankedSlots[1] || null;
+
+    const avgTicketPrice = allEventsForAnalysis.length > 0 ? Math.round(totalEventTicketSum / allEventsForAnalysis.length) : 350;
+    const avgBookedPerEvent = allEventsForAnalysis.length > 0 ? Math.round(totalBookedPaxAllEvents / allEventsForAnalysis.length) : 50;
+    const rawTargetCapacity = Math.max(40, Math.round((Math.max(avgBookedPerEvent, maxBookedPax * 0.9) * 1.15) / 5) * 5);
+    const recommendedCapacityMin = Math.max(35, rawTargetCapacity - 5);
+    const recommendedCapacityMax = rawTargetCapacity + 5;
+    const recommendedTables = Math.max(6, Math.ceil(rawTargetCapacity / 6));
+    const recommendedHosts = Math.max(2, Math.ceil(rawTargetCapacity / 25));
+    const projectedEventRevenue = rawTargetCapacity * avgTicketPrice;
+
+    // Area demand vs event supply gap
+    const eastEventCount = Array.from(areaSupply.values())
+      .filter(a => eastPuneAreas.some(e => a.area.toLowerCase().includes(e.toLowerCase())))
+      .reduce((acc, a) => acc + a.eventsCount, 0);
+    const westEventCount = Array.from(areaSupply.values())
+      .filter(a => westPuneAreas.some(w => a.area.toLowerCase().includes(w.toLowerCase())))
+      .reduce((acc, a) => acc + a.eventsCount, 0);
+    const totalEventsCount = Math.max(1, allEventsForAnalysis.length);
+    const eastEventShare = Math.round((eastEventCount / totalEventsCount) * 100);
+    const westEventShare = Math.round((westEventCount / totalEventsCount) * 100);
+    const topEventArea = Array.from(areaSupply.values()).sort((a, b) => b.totalPax - a.totalPax)[0];
+    const bestWestEvent = Array.from(areaSupply.values())
+      .filter(a => westPuneAreas.some(w => a.area.toLowerCase().includes(w.toLowerCase())))
+      .sort((a, b) => b.bestFill - a.bestFill)[0];
+    const weekendEventShare = Math.round((weekendEventsCount / totalEventsCount) * 100);
+
+    // 3. Feedback, Safety Reports, Volunteers, Games & Engagement Signals
+    const feedbackCount = feedbackList.length;
+    const avgOverallRating =
+      feedbackCount > 0 ? Number((feedbackList.reduce((acc, f) => acc + (f.overallRating || 0), 0) / feedbackCount).toFixed(1)) : 0;
+    const avgVenueRating =
+      feedbackCount > 0 ? Number((feedbackList.reduce((acc, f) => acc + (f.venueRating || 0), 0) / feedbackCount).toFixed(1)) : 0;
+    const avgGameRating =
+      feedbackCount > 0 ? Number((feedbackList.reduce((acc, f) => acc + (f.gameRating || 0), 0) / feedbackCount).toFixed(1)) : 0;
+    const avgHostRating =
+      feedbackCount > 0 ? Number((feedbackList.reduce((acc, f) => acc + (f.hostRating || 0), 0) / feedbackCount).toFixed(1)) : 0;
+
+    const lowestFeedbackDimension =
+      feedbackCount > 0
+        ? [
+            { label: 'Venue Experience', score: avgVenueRating },
+            { label: 'Game Selection', score: avgGameRating },
+            { label: 'Host Facilitation', score: avgHostRating }
+          ].sort((a, b) => a.score - b.score)[0]
+        : null;
+
+    const openReportsCount = reportsList.filter(r => r.status !== 'Resolved').length;
+    const acceptedVolunteersCount = volunteersList.filter(v => v.status === 'Accepted').length;
+    const pendingVolunteersCount = volunteersList.filter(v => v.status === 'New' || v.status === 'Under Review').length;
+
+    const activeGames = games.filter(g => g.active !== false && g.isActive !== false);
+    const unplayedLibraryGames = activeGames.filter(g => (gamePlayCounts[g.id] || 0) === 0 && (g.playsCount || 0) === 0);
+
+    const monthlyActiveUserPct = participants.length > 0 ? Math.min(100, Math.round((loginsThisMonthCount / participants.length) * 100)) : 0;
+    const projectedAttendanceGrowthPct = Math.max(
+      8,
+      Math.min(
+        45,
+        Math.round(
+          Math.max(4, momGrowthRate * 0.45) +
+            Math.max(2, newParticipantsShare * 0.35) +
+            Math.max(2, repeatRetention * 0.12)
+        )
+      )
+    );
+
+    const peakDayIdx = dayOfWeekCounts.indexOf(maxDayOfWeek);
+    const peakRegistrationDayName =
+      ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][peakDayIdx] || 'Sunday';
+
+    return {
+      topConqueredParticipants,
+      totalConqueredAcrossCommunity,
+      passportAdoptersCount,
+      passportAdoptionRate,
+      topOutsideGames,
+      topConqueredGenre,
+      cancellationRate,
+      checkInReliabilityRate,
+      avgPaxPerBooking,
+      groupBookingsCount,
+      confirmedPaidRegs,
+      confirmedTicketRevenue,
+      noShowRegs,
+      primarySlot,
+      secondarySlot,
+      avgTicketPrice,
+      avgBookedPerEvent,
+      recommendedCapacityMin,
+      recommendedCapacityMax,
+      recommendedTables,
+      recommendedHosts,
+      projectedEventRevenue,
+      eastEventShare,
+      westEventShare,
+      topEventArea,
+      bestWestEvent,
+      weekendEventShare,
+      weekdayEventsCount,
+      feedbackCount,
+      avgOverallRating,
+      avgVenueRating,
+      avgGameRating,
+      avgHostRating,
+      lowestFeedbackDimension,
+      openReportsCount,
+      totalReportsCount: reportsList.length,
+      acceptedVolunteersCount,
+      pendingVolunteersCount,
+      activeGamesCount: activeGames.length,
+      unplayedLibraryGamesCount: unplayedLibraryGames.length,
+      unplayedSampleNames: unplayedLibraryGames.slice(0, 3).map(g => g.name),
+      monthlyActiveUserPct,
+      projectedAttendanceGrowthPct,
+      peakRegistrationDayName
+    };
+  }, [
+    participants,
+    registrations,
+    events,
+    games,
+    feedbackList,
+    reportsList,
+    volunteersList,
+    allEventsForAnalysis,
+    averageFillRate,
+    eastPuneAreas,
+    westPuneAreas,
+    gamePlayCounts,
+    loginsThisMonthCount,
+    momGrowthRate,
+    newParticipantsShare,
+    repeatRetention,
+    dayOfWeekCounts,
+    maxDayOfWeek
+  ]);
+
+  const { topConqueredParticipants } = communityIntelligence;
+
   // Custom Recharts Tooltip for Revenue Card
   const CustomRevenueTooltip = ({ active, payload }: any) => {
     if (!active || !payload || !payload.length) return null;
@@ -363,53 +965,53 @@ export const AdminAnalytics: React.FC = () => {
     const isUp = data.momGrowthPercent >= 0;
 
     return (
-      <div className="p-3.5 rounded-xl bg-[#10173E] border-2 border-[#283677] shadow-2xl text-xs space-y-2 min-w-[220px]">
-        <div className="flex items-center justify-between border-b border-[#283677] pb-1.5">
-          <span className="font-heading font-bold text-[#F8FAFC] text-sm">{data.fullMonthName}</span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#1A255C] text-[#94A3B8] font-mono">
+      <div className="p-3.5 rounded-2xl bg-white border border-[#1B1D2A]/14 shadow-xl text-xs space-y-2 min-w-[225px] tabular-nums">
+        <div className="flex items-center justify-between border-b border-[#1B1D2A]/10 pb-1.5">
+          <span className="font-heading font-bold text-[#1B1D2A] text-sm">{data.fullMonthName}</span>
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#F7F1E3] text-[#4A4C5C] border border-[#1B1D2A]/10 font-mono font-semibold">
             {data.status}
           </span>
         </div>
 
         <div className="space-y-1">
-          <div className="flex items-center justify-between text-[#F8FAFC]">
-            <span className="text-[#94A3B8]">Gross Revenue:</span>
-            <span className="font-heading font-bold text-[#FFD230] text-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[#6B6E80]">Gross Revenue:</span>
+            <span className="font-heading font-bold text-[#E85D1A] text-sm">
               ₹{data.grossRevenue.toLocaleString()}
             </span>
           </div>
 
-          <div className="flex items-center justify-between text-[#F8FAFC]">
-            <span className="text-[#94A3B8]">Net Payout (after 2%):</span>
-            <span className="font-mono text-[#10B981] font-semibold">
+          <div className="flex items-center justify-between">
+            <span className="text-[#6B6E80]">Net Payout (after 2%):</span>
+            <span className="font-mono text-[#226F53] font-semibold">
               ₹{data.netRevenue.toLocaleString()}
             </span>
           </div>
 
-          <div className="flex items-center justify-between text-[#F8FAFC]">
-            <span className="text-[#94A3B8]">Paid Shufflers (Pax):</span>
-            <span className="font-semibold text-[#4AB4A4]">{data.paxCount} attendees</span>
+          <div className="flex items-center justify-between">
+            <span className="text-[#6B6E80]">Paid Shufflers (Pax):</span>
+            <span className="font-semibold text-[#182A5C]">{data.paxCount} attendees</span>
           </div>
 
-          <div className="flex items-center justify-between text-[#F8FAFC]">
-            <span className="text-[#94A3B8]">Transactions:</span>
-            <span className="text-[#38BDF8] font-semibold">{data.transactionsCount} orders</span>
+          <div className="flex items-center justify-between">
+            <span className="text-[#6B6E80]">Transactions:</span>
+            <span className="text-[#1B1D2A] font-semibold">{data.transactionsCount} orders</span>
           </div>
 
-          <div className="flex items-center justify-between text-[#F8FAFC]">
-            <span className="text-[#94A3B8]">Avg Order Value:</span>
-            <span className="text-[#F8FAFC] font-semibold">₹{data.avgOrderValue}</span>
+          <div className="flex items-center justify-between">
+            <span className="text-[#6B6E80]">Avg Order Value:</span>
+            <span className="text-[#1B1D2A] font-semibold">₹{data.avgOrderValue}</span>
           </div>
         </div>
 
-        <div className="pt-1.5 border-t border-[#283677] flex items-center justify-between">
-          <span className="text-[11px] text-[#94A3B8]">MoM Trend:</span>
+        <div className="pt-1.5 border-t border-[#1B1D2A]/10 flex items-center justify-between">
+          <span className="text-[11px] text-[#6B6E80]">MoM Trend:</span>
           <span className={`inline-flex items-center gap-1 font-bold text-[11px] ${
-            isUp ? 'text-[#10B981]' : 'text-red-400'
+            isUp ? 'text-[#226F53]' : 'text-[#D61E26]'
           }`}>
             {isUp ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
             {isUp ? `+${data.momGrowthPercent}%` : `${data.momGrowthPercent}%`}
-            <span className="text-[10px] text-[#94A3B8] font-normal">
+            <span className="text-[10px] text-[#6B6E80] font-normal">
               ({isUp ? '+' : ''}₹{data.momGrowthAmount.toLocaleString()})
             </span>
           </span>
@@ -423,306 +1025,615 @@ export const AdminAnalytics: React.FC = () => {
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-xl font-heading font-bold text-[#F8FAFC] tracking-tight">
-              Community Analytics & Revenue Intelligence
-            </h2>
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#4AB4A4]/15 border border-[#4AB4A4]/30 text-[#4AB4A4]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#4AB4A4] animate-pulse" />
-              Live Telemetry & Razorpay
-            </span>
-          </div>
-          <p className="text-xs text-[#94A3B8] mt-0.5">
-            Real-time participant registrations, Razorpay income trends via Recharts, and automated community growth forecasting
+          <h2 className="text-2xl font-heading font-extrabold text-[#1B1D2A] tracking-tight">
+            Analytics &amp; Revenue
+          </h2>
+          <p className="text-sm text-[#6B6E80] mt-0.5">
+            Participant registrations, conquered game leaderboards, Razorpay trends, and community forecasts
           </p>
         </div>
       </div>
 
-      {/* TOP CORE METRICS: 5-Card High Impact Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-        {/* Metric 1: Monthly Income via Razorpay */}
-        <div className="p-4 rounded-2xl bg-gradient-to-br from-[#151E4D] to-[#1C2A6B] border-2 border-[#10B981]/40 shadow-lg relative overflow-hidden group hover:border-[#10B981] transition-all">
-          <div className="flex items-center justify-between text-[#94A3B8] mb-1">
+      {/* TOP CORE METRICS: 5-Card Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5 tabular-nums">
+        {/* Metric 1: Monthly Income via Razorpay (Royal Navy Focal Anchor) */}
+        <motion.div
+          initial={{ opacity: 0, y: 12, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          whileHover={{ y: -3, scale: 1.015 }}
+          transition={{ opacity: { duration: 0.24, delay: 0.02, ease: EASE_SETTLE }, y: SPRING_POP, scale: SPRING_POP }}
+          className="group p-4 sm:p-5 rounded-[22px] bg-[#182A5C] border border-[#0C1740] shadow-[0_4px_0_#0C1740] text-[#FDFCF4]"
+        >
+          <div className="flex items-center justify-between text-[#FDFCF4]/75 mb-1.5">
             <span className="text-xs font-semibold">Monthly Income ({currentMonthName.split(' ')[0]})</span>
-            <div className="w-6 h-6 rounded-lg bg-[#10B981]/20 flex items-center justify-center text-[#10B981]">
-              <IndianRupee className="w-3.5 h-3.5" />
-            </div>
+            <IndianRupee className="w-4 h-4 text-[#F8D987] transition-transform duration-200 group-hover:scale-125 group-hover:-rotate-12" />
           </div>
           <div className="flex items-baseline gap-2">
-            <div className="text-2xl font-heading font-bold text-[#10B981]">
-              ₹{currentMonthRecord.grossRevenue.toLocaleString()}
+            <div className="text-2xl font-heading font-extrabold text-[#F8D987]">
+              <AnimatedNumber value={currentMonthRecord.grossRevenue} prefix="₹" formatLocale />
             </div>
           </div>
-          <div className="mt-2 text-[10px] font-semibold flex items-center gap-1 text-[#10B981]">
-            <ArrowUpRight className="w-3 h-3 text-[#10B981]" />
+          <div className="mt-2 text-[11px] font-semibold flex items-center gap-1 text-[#6EE7B7]">
+            <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
             <span>+{momGrowthRate}% vs last month (+₹{momGrowthDelta.toLocaleString()})</span>
           </div>
-        </div>
+        </motion.div>
 
         {/* Metric 2: New Users Registered This Month */}
-        <div className="p-4 rounded-2xl bg-[#151E4D] border border-[#283677] shadow-lg relative overflow-hidden group hover:border-[#FF751F]/60 transition-colors">
-          <div className="flex items-center justify-between text-[#94A3B8] mb-1">
+        <motion.div
+          initial={{ opacity: 0, y: 12, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          whileHover={{ y: -3, scale: 1.015 }}
+          transition={{ opacity: { duration: 0.24, delay: 0.06, ease: EASE_SETTLE }, y: SPRING_POP, scale: SPRING_POP }}
+          className="group p-4 sm:p-5 card-cushion hover:border-[#E85D1A]/40"
+        >
+          <div className="flex items-center justify-between text-[#6B6E80] mb-1.5">
             <span className="text-xs font-semibold">New Participants</span>
-            <div className="w-6 h-6 rounded-lg bg-[#FF751F]/20 flex items-center justify-center text-[#FF751F]">
-              <UserPlus className="w-3.5 h-3.5" />
-            </div>
+            <UserPlus className="w-4 h-4 text-[#E85D1A] transition-transform duration-200 group-hover:scale-125 group-hover:-rotate-12" />
           </div>
           <div className="flex items-baseline gap-2">
-            <div className="text-2xl font-heading font-bold text-[#FF751F]">
-              +{newParticipantsThisMonthCount}
+            <div className="text-2xl font-heading font-extrabold text-[#E85D1A]">
+              <AnimatedNumber value={newParticipantsThisMonthCount} prefix="+" />
             </div>
-            <span className="text-[11px] text-[#94A3B8] font-medium">registered</span>
+            <span className="text-[11px] text-[#6B6E80] font-medium">registered</span>
           </div>
-          <div className="mt-2 text-[10px] text-[#4AB4A4] font-semibold flex items-center gap-1">
-            <TrendingUp className="w-3 h-3 text-[#4AB4A4]" />
+          <div className="mt-2 text-[11px] text-[#226F53] font-semibold flex items-center gap-1">
+            <TrendingUp className="w-3.5 h-3.5 shrink-0" />
             <span>{newParticipantsShare}% of community base</span>
           </div>
-        </div>
+        </motion.div>
 
         {/* Metric 3: Logged In Today */}
-        <div className="p-4 rounded-2xl bg-[#151E4D] border border-[#283677] shadow-lg relative overflow-hidden group hover:border-[#4AB4A4]/50 transition-colors">
-          <div className="flex items-center justify-between text-[#94A3B8] mb-1">
+        <motion.div
+          initial={{ opacity: 0, y: 12, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          whileHover={{ y: -3, scale: 1.015 }}
+          transition={{ opacity: { duration: 0.24, delay: 0.1, ease: EASE_SETTLE }, y: SPRING_POP, scale: SPRING_POP }}
+          className="group p-4 sm:p-5 card-cushion hover:border-[#226F53]/40"
+        >
+          <div className="flex items-center justify-between text-[#6B6E80] mb-1.5">
             <span className="text-xs font-semibold">Logged In Today</span>
-            <div className="w-6 h-6 rounded-lg bg-[#4AB4A4]/15 flex items-center justify-center text-[#4AB4A4]">
-              <Users className="w-3.5 h-3.5" />
-            </div>
+            <Users className="w-4 h-4 text-[#226F53] transition-transform duration-200 group-hover:scale-125 group-hover:-rotate-12" />
           </div>
           <div className="flex items-baseline gap-2">
-            <div className="text-2xl font-heading font-bold text-[#4AB4A4]">
-              {loginsTodayCount}
+            <div className="text-2xl font-heading font-extrabold text-[#226F53]">
+              <AnimatedNumber value={loginsTodayCount} />
             </div>
-            <span className="text-[11px] text-[#94A3B8] font-medium">active shufflers</span>
+            <span className="text-[11px] text-[#6B6E80] font-medium">active shufflers</span>
           </div>
-          <div className="mt-2 flex items-center gap-1.5 text-[10px] text-[#4AB4A4] font-semibold">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#4AB4A4] animate-ping" />
-            <span>Live active shufflers</span>
+          <div className="mt-2 text-[11px] text-[#6B6E80]">
+            Today&apos;s sign-in sessions
           </div>
-        </div>
+        </motion.div>
 
         {/* Metric 4: Logged In This Month */}
-        <div className="p-4 rounded-2xl bg-[#151E4D] border border-[#283677] shadow-lg relative overflow-hidden group hover:border-[#FFD230]/50 transition-colors">
-          <div className="flex items-center justify-between text-[#94A3B8] mb-1">
+        <motion.div
+          initial={{ opacity: 0, y: 12, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          whileHover={{ y: -3, scale: 1.015 }}
+          transition={{ opacity: { duration: 0.24, delay: 0.14, ease: EASE_SETTLE }, y: SPRING_POP, scale: SPRING_POP }}
+          className="group p-4 sm:p-5 card-cushion hover:border-[#945D06]/40"
+        >
+          <div className="flex items-center justify-between text-[#6B6E80] mb-1.5">
             <span className="text-xs font-semibold">Logged In This Month</span>
-            <div className="w-6 h-6 rounded-lg bg-[#FFD230]/15 flex items-center justify-center text-[#FFD230]">
-              <Calendar className="w-3.5 h-3.5" />
-            </div>
+            <Calendar className="w-4 h-4 text-[#945D06] transition-transform duration-200 group-hover:scale-125 group-hover:-rotate-12" />
           </div>
           <div className="flex items-baseline gap-2">
-            <div className="text-2xl font-heading font-bold text-[#FFD230]">
-              {loginsThisMonthCount}
+            <div className="text-2xl font-heading font-extrabold text-[#945D06]">
+              <AnimatedNumber value={loginsThisMonthCount} />
             </div>
-            <span className="text-[11px] text-[#94A3B8] font-medium">monthly logins</span>
+            <span className="text-[11px] text-[#6B6E80] font-medium">monthly logins</span>
           </div>
-          <div className="mt-2 text-[10px] text-[#94A3B8]">
-            <span className="text-[#FFD230] font-semibold">
+          <div className="mt-2 text-[11px] text-[#6B6E80]">
+            <span className="text-[#945D06] font-bold">
               {Math.round((loginsThisMonthCount / (participants.length || 1)) * 100)}%
             </span>{' '}
             of total member base
           </div>
-        </div>
+        </motion.div>
 
         {/* Metric 5: Total Revenue (Gross) */}
-        <div className="p-4 rounded-2xl bg-[#151E4D] border border-[#283677] shadow-lg relative overflow-hidden group hover:border-[#38BDF8]/50 transition-colors col-span-2 md:col-span-1">
-          <div className="flex items-center justify-between text-[#94A3B8] mb-1">
+        <motion.div
+          initial={{ opacity: 0, y: 12, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          whileHover={{ y: -3, scale: 1.015 }}
+          transition={{ opacity: { duration: 0.24, delay: 0.18, ease: EASE_SETTLE }, y: SPRING_POP, scale: SPRING_POP }}
+          className="group p-4 sm:p-5 card-cushion hover:border-[#182A5C]/30 col-span-2 md:col-span-1"
+        >
+          <div className="flex items-center justify-between text-[#6B6E80] mb-1.5">
             <span className="text-xs font-semibold">Annual Razorpay Gross</span>
-            <div className="w-6 h-6 rounded-lg bg-[#38BDF8]/15 flex items-center justify-center text-[#38BDF8]">
-              <Wallet className="w-3.5 h-3.5" />
+            <Wallet className="w-4 h-4 text-[#182A5C] transition-transform duration-200 group-hover:scale-125 group-hover:-rotate-12" />
+          </div>
+          <div className="text-2xl font-heading font-extrabold text-[#1B1D2A]">
+            <AnimatedNumber value={totalYearRevenue} prefix="₹" formatLocale />
+          </div>
+          <div className="mt-2 text-[11px] text-[#6B6E80]">
+            Gross ticket collections
+          </div>
+        </motion.div>
+      </div>
+
+      {/* SECTION: TOP 10 REPEATING SHUFFLERS (ABOVE) & TOP 10 FREQUENT APP SHUFFLERS */}
+      <div className="space-y-4">
+        {/* Top 10 Repeating Shufflers */}
+        <div
+          id="card-top-repeating-shufflers"
+          className="p-5 sm:p-6 card-cushion space-y-4"
+        >
+          <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-[#1B1D2A]/10">
+            <div>
+              <h3 className="text-base font-heading font-bold text-[#1B1D2A] flex items-center gap-2">
+                <Repeat className="w-4 h-4 text-[#945D06]" />
+                <span>Top 10 Repeating Shufflers</span>
+              </h3>
+              <p className="text-xs text-[#6B6E80] mt-0.5">
+                Community regulars returning across multiple meetups
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#FEF4D6] text-[#8A5600] border border-[#F4B63F]/50 tabular-nums">
+                Top {topRepeatingShufflers.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => toggleSection('topRepeatingShufflers')}
+                title={collapsedSections.topRepeatingShufflers ? 'Expand section' : 'Collapse section'}
+                className="p-1.5 rounded-full bg-[#F7F1E3] hover:bg-[#EFE7D4] border border-[#1B1D2A]/12 text-[#6B6E80] hover:text-[#1B1D2A] transition-colors"
+              >
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-150 ${
+                    collapsedSections.topRepeatingShufflers ? '' : 'rotate-180'
+                  }`}
+                />
+              </button>
             </div>
           </div>
-          <div className="text-2xl font-heading font-bold text-[#F8FAFC]">
-            ₹{totalYearRevenue.toLocaleString()}
+
+          <SmoothAccordion isOpen={!collapsedSections.topRepeatingShufflers}>
+            <div className="space-y-2 max-h-[390px] overflow-y-auto pr-1 tabular-nums">
+              {topRepeatingShufflers.length === 0 ? (
+                <div className="p-6 text-center text-xs text-[#6B6E80]">
+                  No repeat attendees with 2+ meetups recorded yet.
+                </div>
+              ) : (
+                topRepeatingShufflers.map((shuffler, idx) => (
+                  <motion.div
+                    key={shuffler.id}
+                    initial={{ opacity: 0, x: -8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    whileHover={{ x: 3 }}
+                    transition={{ duration: 0.2, delay: Math.min(idx * 0.025, 0.2), ease: EASE_SETTLE }}
+                    className="p-3 rounded-2xl bg-[#FDFCF4] hover:bg-[#F7F1E3] border border-[#1B1D2A]/8 transition-colors flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-7 h-7 rounded-full font-bold flex items-center justify-center text-[11px] shrink-0 ${
+                          idx < 3
+                            ? 'bg-[#182A5C] text-[#F8D987]'
+                            : 'bg-white text-[#6B6E80] border border-[#1B1D2A]/12'
+                        }`}
+                      >
+                        #{idx + 1}
+                      </span>
+                      {shuffler.avatar ? (
+                        <img
+                          src={shuffler.avatar}
+                          alt={shuffler.name}
+                          className="w-8 h-8 rounded-full object-cover border border-[#1B1D2A]/12 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-full bg-[#FEF4D6] border border-[#F4B63F]/50 flex items-center justify-center text-xs font-bold text-[#8A5600] shrink-0">
+                          {shuffler.name[0]}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-heading font-bold text-[#1B1D2A] truncate">{shuffler.name}</div>
+                        <div className="text-[11px] text-[#6B6E80] truncate">
+                          {shuffler.area} · {shuffler.venuesCount} venues · +{shuffler.paxBrought} friends
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className="font-heading font-bold text-[#182A5C] text-sm">
+                        {shuffler.eventsAttended} meetups
+                      </div>
+                      <div className="text-[11px] font-medium text-[#226F53]">
+                        {shuffler.totalBookings} bookings
+                      </div>
+                    </div>
+                  </motion.div>
+                ))
+              )}
+            </div>
+          </SmoothAccordion>
+        </div>
+
+        {/* Top 10 Frequent App Users */}
+        <div
+          id="card-top-frequent-app-users"
+          className="p-5 sm:p-6 card-cushion space-y-4"
+        >
+          <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-[#1B1D2A]/10">
+            <div>
+              <h3 className="text-base font-heading font-bold text-[#1B1D2A] flex items-center gap-2">
+                <Activity className="w-4 h-4 text-[#226F53]" />
+                <span>Top 10 Frequent App Shufflers</span>
+              </h3>
+              <p className="text-xs text-[#6B6E80] mt-0.5">
+                Members opening and using the app most frequently
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#E6F4EE] text-[#1B5E44] border border-[#226F53]/25 tabular-nums">
+                Top {topFrequentAppUsers.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => toggleSection('topFrequentAppUsers')}
+                title={collapsedSections.topFrequentAppUsers ? 'Expand section' : 'Collapse section'}
+                className="p-1.5 rounded-full bg-[#F7F1E3] hover:bg-[#EFE7D4] border border-[#1B1D2A]/12 text-[#6B6E80] hover:text-[#1B1D2A] transition-colors"
+              >
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-150 ${
+                    collapsedSections.topFrequentAppUsers ? '' : 'rotate-180'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
-          <div className="mt-2 text-[10px] text-[#38BDF8] font-semibold flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3 text-[#38BDF8]" />
-            <span>99.6% settlement rate</span>
+
+          <SmoothAccordion isOpen={!collapsedSections.topFrequentAppUsers}>
+            <div className="space-y-2 max-h-[390px] overflow-y-auto pr-1 tabular-nums">
+              {topFrequentAppUsers.length === 0 ? (
+                <div className="p-6 text-center text-xs text-[#6B6E80]">
+                  No frequent app usage logs recorded yet.
+                </div>
+              ) : (
+                topFrequentAppUsers.map((user, idx) => (
+                  <motion.div
+                    key={user.key}
+                    initial={{ opacity: 0, x: -8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    whileHover={{ x: 3 }}
+                    transition={{ duration: 0.2, delay: Math.min(idx * 0.025, 0.2), ease: EASE_SETTLE }}
+                    className="p-3 rounded-2xl bg-[#FDFCF4] hover:bg-[#F7F1E3] border border-[#1B1D2A]/8 transition-colors flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-7 h-7 rounded-full font-bold flex items-center justify-center text-[11px] shrink-0 ${
+                          idx < 3
+                            ? 'bg-[#E85D1A] text-white'
+                            : 'bg-white text-[#6B6E80] border border-[#1B1D2A]/12'
+                        }`}
+                      >
+                        #{idx + 1}
+                      </span>
+                      {user.avatar ? (
+                        <img
+                          src={user.avatar}
+                          alt={user.name}
+                          className="w-8 h-8 rounded-full object-cover border border-[#1B1D2A]/12 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-full bg-[#E6F4EE] border border-[#226F53]/25 flex items-center justify-center text-xs font-bold text-[#1B5E44] shrink-0">
+                          {user.name[0]}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-heading font-bold text-[#1B1D2A] truncate">{user.name}</div>
+                        <div className="text-[11px] text-[#6B6E80] truncate">
+                          {user.area}
+                          {user.lastActiveDate ? ` • Active ${user.lastActiveDate}` : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className="font-heading font-bold text-[#226F53] text-sm">
+                        {user.appSessions} {user.appSessions === 1 ? 'session' : 'sessions'}
+                      </div>
+                      <div className="text-[11px] text-[#6B6E80]">
+                        {user.totalRegistrations} RSVPs
+                      </div>
+                    </div>
+                  </motion.div>
+                ))
+              )}
+            </div>
+          </SmoothAccordion>
+        </div>
+
+        {/* Top 10 Board Game Conquerors */}
+        <div
+          id="card-top-conquered-games"
+          className="p-5 sm:p-6 card-cushion space-y-4"
+        >
+          <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-[#1B1D2A]/10">
+            <div>
+              <h3 className="text-base font-heading font-bold text-[#1B1D2A] flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-[#945D06]" />
+                <span>Top 10 Board Game Conquerors</span>
+              </h3>
+              <p className="text-xs text-[#6B6E80] mt-0.5">
+                Members who conquered the most board games across Social Shuffle &amp; personal collections
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#FEF4D6] text-[#8A5600] border border-[#F4B63F]/50 tabular-nums">
+                Top {topConqueredParticipants.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => toggleSection('topConqueredGames')}
+                title={collapsedSections.topConqueredGames ? 'Expand section' : 'Collapse section'}
+                className="p-1.5 rounded-full bg-[#F7F1E3] hover:bg-[#EFE7D4] border border-[#1B1D2A]/12 text-[#6B6E80] hover:text-[#1B1D2A] transition-colors"
+              >
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-150 ${
+                    collapsedSections.topConqueredGames ? '' : 'rotate-180'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
+
+          <SmoothAccordion isOpen={!collapsedSections.topConqueredGames}>
+            <div className="space-y-2 max-h-[390px] overflow-y-auto pr-1 tabular-nums">
+              {topConqueredParticipants.length === 0 ? (
+                <div className="p-6 text-center text-xs text-[#6B6E80]">
+                  No conquered games logged by participants yet.
+                </div>
+              ) : (
+                topConqueredParticipants.map((conqueror, idx) => (
+                  <motion.div
+                    key={conqueror.id}
+                    initial={{ opacity: 0, x: -8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    whileHover={{ x: 3 }}
+                    transition={{ duration: 0.2, delay: Math.min(idx * 0.025, 0.2), ease: EASE_SETTLE }}
+                    className="p-3 rounded-2xl bg-[#FDFCF4] hover:bg-[#F7F1E3] border border-[#1B1D2A]/8 transition-colors flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-7 h-7 rounded-full font-bold flex items-center justify-center text-[11px] shrink-0 ${
+                          idx < 3
+                            ? 'bg-[#182A5C] text-[#F8D987]'
+                            : 'bg-white text-[#6B6E80] border border-[#1B1D2A]/12'
+                        }`}
+                      >
+                        #{idx + 1}
+                      </span>
+                      {conqueror.avatar ? (
+                        <img
+                          src={conqueror.avatar}
+                          alt={conqueror.name}
+                          className="w-8 h-8 rounded-full object-cover border border-[#1B1D2A]/12 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-full bg-[#FEF4D6] border border-[#F4B63F]/50 flex items-center justify-center text-xs font-bold text-[#8A5600] shrink-0">
+                          {conqueror.name[0]}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-heading font-bold text-[#1B1D2A] truncate">{conqueror.name}</div>
+                        <div className="text-[11px] text-[#6B6E80] truncate">
+                          {conqueror.area} · {conqueror.libraryCount} library · {conqueror.outsideCount} outside · {conqueror.topGenre}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className="font-heading font-bold text-[#945D06] text-sm">
+                        {conqueror.totalConquered} {conqueror.totalConquered === 1 ? 'game' : 'games'}
+                      </div>
+                      <div className="text-[11px] font-medium text-[#226F53]">
+                        {conqueror.libraryCoveragePct}% of library
+                      </div>
+                    </div>
+                  </motion.div>
+                ))
+              )}
+            </div>
+          </SmoothAccordion>
         </div>
       </div>
 
       {/* =========================================================================
           SECTION: REVENUE METRICS CARD (RECHARTS VISUALIZATION OF RAZORPAY INCOME)
           ========================================================================= */}
-      <div className="p-6 rounded-2xl bg-[#151E4D] border-2 border-[#10B981]/30 shadow-2xl space-y-6 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-[#10B981]/5 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-0 w-80 h-80 bg-[#FF751F]/5 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 space-y-6">
+      <div className="p-5 sm:p-6 card-cushion space-y-6">
+        <div className="space-y-6">
           {/* Card Header with MoM trend badge and view switchers */}
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4 border-b border-[#283677]">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#0c2340] to-[#10B981] flex items-center justify-center shadow-lg shadow-emerald-500/20 text-white">
-                <IndianRupee className="w-6 h-6 text-[#10B981] font-bold" />
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4 border-b border-[#1B1D2A]/10">
+            <div>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <IndianRupee className="w-4 h-4 text-[#226F53]" />
+                <h3 className="text-lg font-heading font-bold text-[#1B1D2A]">
+                  Razorpay Monthly Revenue &amp; Payment Trends
+                </h3>
+                <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+                  isGrowthPositive
+                    ? 'bg-[#E6F4EE] text-[#1B5E44] border border-[#226F53]/25'
+                    : 'bg-[#FDE8E8] text-[#9B1C1C] border border-[#D61E26]/25'
+                }`}>
+                  {isGrowthPositive ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
+                  {isGrowthPositive ? `+${momGrowthRate}%` : `${momGrowthRate}%`} MoM
+                </span>
               </div>
-              <div>
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <h3 className="text-lg font-heading font-bold text-[#F8FAFC]">
-                    Razorpay Monthly Revenue & Payment Trends
-                  </h3>
-                  <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                    isGrowthPositive
-                      ? 'bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30'
-                      : 'bg-red-500/15 text-red-400 border border-red-500/30'
-                  }`}>
-                    {isGrowthPositive ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
-                    {isGrowthPositive ? `+${momGrowthRate}%` : `${momGrowthRate}%`} MoM Growth
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#1A255C] text-[#38BDF8] border border-[#283677]">
-                    Powered by Recharts
-                  </span>
-                </div>
-                <p className="text-xs text-[#94A3B8] mt-0.5">
-                  Visualizing monthly gross collections, net bank settlement, attendee ticket volume, and month-over-month trajectory
-                </p>
-              </div>
+              <p className="text-xs text-[#6B6E80] mt-0.5">
+                Monthly gross collections, net bank settlement, attendee ticket volume, and month-over-month trajectory
+              </p>
             </div>
 
             {/* Interactive View Controls */}
             <div className="flex flex-wrap items-center gap-2">
               {/* Chart Mode */}
-              <div className="flex items-center gap-1 bg-[#10173E] p-1 rounded-xl border border-[#283677] text-xs">
-                <button
-                  onClick={() => setRevenueChartMode('revenue')}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${
-                    revenueChartMode === 'revenue'
-                      ? 'bg-[#FF751F] text-white shadow'
-                      : 'text-[#94A3B8] hover:text-[#F8FAFC]'
-                  }`}
-                >
-                  Revenue (₹)
-                </button>
-                <button
-                  onClick={() => setRevenueChartMode('composed')}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${
-                    revenueChartMode === 'composed'
-                      ? 'bg-[#FF751F] text-white shadow'
-                      : 'text-[#94A3B8] hover:text-[#F8FAFC]'
-                  }`}
-                >
-                  Revenue & Pax
-                </button>
-                <button
-                  onClick={() => setRevenueChartMode('growth')}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${
-                    revenueChartMode === 'growth'
-                      ? 'bg-[#FF751F] text-white shadow'
-                      : 'text-[#94A3B8] hover:text-[#F8FAFC]'
-                  }`}
-                >
-                  MoM Growth (%)
-                </button>
+              <div className="flex items-center gap-1 bg-[#F7F1E3] p-1 rounded-full border border-[#1B1D2A]/10 text-xs">
+                {(
+                  [
+                    { id: 'revenue', label: 'Revenue (₹)' },
+                    { id: 'composed', label: 'Revenue & Pax' },
+                    { id: 'growth', label: 'MoM Growth (%)' }
+                  ] as const
+                ).map(item => {
+                  const isActive = revenueChartMode === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => setRevenueChartMode(item.id)}
+                      className={`relative px-3 py-1.5 rounded-full font-semibold transition-colors cursor-pointer ${
+                        isActive ? 'text-[#FDFCF4]' : 'text-[#4A4C5C] hover:text-[#1B1D2A]'
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="analytics-rev-mode-pill"
+                          transition={SPRING_PLAYFUL}
+                          className="absolute inset-0 rounded-full bg-[#182A5C] shadow-[0_2px_0_#0C1740]"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="relative z-10">{item.label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Time Range */}
-              <div className="flex items-center gap-1 bg-[#10173E] p-1 rounded-xl border border-[#283677] text-xs">
-                <button
-                  onClick={() => setRevenueTimeRange('6m')}
-                  className={`px-2.5 py-1.5 rounded-lg font-semibold transition-all ${
-                    revenueTimeRange === '6m'
-                      ? 'bg-[#10B981] text-[#10173E] shadow'
-                      : 'text-[#94A3B8] hover:text-[#F8FAFC]'
-                  }`}
-                >
-                  Last 6M
-                </button>
-                <button
-                  onClick={() => setRevenueTimeRange('12m')}
-                  className={`px-2.5 py-1.5 rounded-lg font-semibold transition-all ${
-                    revenueTimeRange === '12m'
-                      ? 'bg-[#10B981] text-[#10173E] shadow'
-                      : 'text-[#94A3B8] hover:text-[#F8FAFC]'
-                  }`}
-                >
-                  12M (Full Year)
-                </button>
+              <div className="flex items-center gap-1 bg-[#F7F1E3] p-1 rounded-full border border-[#1B1D2A]/10 text-xs">
+                {(
+                  [
+                    { id: '6m', label: 'Last 6M' },
+                    { id: '12m', label: '12M (Full Year)' }
+                  ] as const
+                ).map(item => {
+                  const isActive = revenueTimeRange === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => setRevenueTimeRange(item.id)}
+                      className={`relative px-3 py-1.5 rounded-full font-semibold transition-colors cursor-pointer ${
+                        isActive ? 'text-white' : 'text-[#4A4C5C] hover:text-[#1B1D2A]'
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="analytics-rev-range-pill"
+                          transition={SPRING_PLAYFUL}
+                          className="absolute inset-0 rounded-full bg-[#226F53] shadow-[0_2px_0_#154B37]"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="relative z-10">{item.label}</span>
+                    </button>
+                  );
+                })}
               </div>
+
+              <button
+                type="button"
+                onClick={() => toggleSection('revenueTrends')}
+                title={collapsedSections.revenueTrends ? 'Expand section' : 'Collapse section'}
+                className="p-1.5 rounded-full bg-[#F7F1E3] hover:bg-[#EFE7D4] border border-[#1B1D2A]/12 text-[#6B6E80] hover:text-[#1B1D2A] transition-colors"
+              >
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-150 ${
+                    collapsedSections.revenueTrends ? '' : 'rotate-180'
+                  }`}
+                />
+              </button>
             </div>
           </div>
 
+          <SmoothAccordion isOpen={!collapsedSections.revenueTrends}>
+            <div className="space-y-6">
+
           {/* Comparative Metrics Highlight Grid */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-xl bg-[#10173E] border border-[#283677] space-y-1">
-              <span className="text-[11px] text-[#94A3B8] block">Current Month ({currentMonthRecord.monthLabel})</span>
-              <div className="text-xl font-heading font-bold text-[#FFD230]">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 tabular-nums">
+            <div className="p-4 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10 space-y-1">
+              <span className="text-[11px] text-[#6B6E80] font-medium block">Current Month ({currentMonthRecord.monthLabel})</span>
+              <div className="text-xl font-heading font-extrabold text-[#E85D1A]">
                 ₹{currentMonthRecord.grossRevenue.toLocaleString()}
               </div>
-              <span className="text-[10px] text-[#10B981] block">
+              <span className="text-[11px] font-medium text-[#226F53] block">
                 Net Payout: ₹{currentMonthRecord.netRevenue.toLocaleString()}
               </span>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#10173E] border border-[#283677] space-y-1">
-              <span className="text-[11px] text-[#94A3B8] block">Previous Month ({previousMonthRecord.monthLabel})</span>
-              <div className="text-xl font-heading font-bold text-[#F8FAFC]">
+            <div className="p-4 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10 space-y-1">
+              <span className="text-[11px] text-[#6B6E80] font-medium block">Previous Month ({previousMonthRecord.monthLabel})</span>
+              <div className="text-xl font-heading font-extrabold text-[#1B1D2A]">
                 ₹{previousMonthRecord.grossRevenue.toLocaleString()}
               </div>
-              <span className="text-[10px] text-[#94A3B8] block">
+              <span className="text-[11px] text-[#6B6E80] block">
                 {previousMonthRecord.paxCount} registered players
               </span>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#10173E] border border-[#283677] space-y-1">
-              <span className="text-[11px] text-[#94A3B8] block">Month-over-Month Delta</span>
-              <div className={`text-xl font-heading font-bold flex items-center gap-1 ${
-                isGrowthPositive ? 'text-[#10B981]' : 'text-red-400'
+            <div className="p-4 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10 space-y-1">
+              <span className="text-[11px] text-[#6B6E80] font-medium block">Month-over-Month Delta</span>
+              <div className={`text-xl font-heading font-extrabold flex items-center gap-1 ${
+                isGrowthPositive ? 'text-[#226F53]' : 'text-[#D61E26]'
               }`}>
                 {isGrowthPositive ? `+₹${momGrowthDelta.toLocaleString()}` : `-₹${Math.abs(momGrowthDelta).toLocaleString()}`}
               </div>
-              <span className={`text-[10px] font-semibold ${isGrowthPositive ? 'text-[#10B981]' : 'text-red-400'}`}>
-                {isGrowthPositive ? `+${momGrowthRate}%` : `${momGrowthRate}%`} payment surge
+              <span className={`text-[11px] font-semibold ${isGrowthPositive ? 'text-[#226F53]' : 'text-[#D61E26]'}`}>
+                {isGrowthPositive ? `+${momGrowthRate}%` : `${momGrowthRate}%`} MoM change
               </span>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#10173E] border border-[#283677] space-y-1">
-              <span className="text-[11px] text-[#94A3B8] block">Next Month Forecast (Run-rate)</span>
-              <div className="text-xl font-heading font-bold text-[#38BDF8]">
+            <div className="p-4 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10 space-y-1">
+              <span className="text-[11px] text-[#6B6E80] font-medium block">Next Month Forecast (Run-rate)</span>
+              <div className="text-xl font-heading font-extrabold text-[#182A5C]">
                 ₹{projectedNextMonthIncome.toLocaleString()}
               </div>
-              <span className="text-[10px] text-[#38BDF8] block">
+              <span className="text-[11px] text-[#6B6E80] block">
                 Projected +{Math.max(6, Math.round(momGrowthRate))}% growth pace
               </span>
             </div>
           </div>
 
           {/* RECHARTS VISUALIZATION CANVAS */}
-          <div className="p-4 rounded-xl bg-[#10173E] border border-[#283677] space-y-3">
-            <div className="flex items-center justify-between text-xs">
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#FDFCF4] border border-[#1B1D2A]/10 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-3">
-                <span className="font-heading font-bold text-[#F8FAFC]">
+                <span className="font-heading font-bold text-[#1B1D2A]">
                   {revenueChartMode === 'revenue' && 'Monthly Razorpay Revenue (₹ Gross vs Net)'}
                   {revenueChartMode === 'composed' && 'Monthly Revenue & Ticket Volume Breakdown'}
                   {revenueChartMode === 'growth' && 'Month-over-Month Payment Growth Rate (%)'}
                 </span>
-                <span className="text-[#94A3B8] text-[11px] hidden sm:inline">
+                <span className="text-[#6B6E80] text-[11px] hidden sm:inline">
                   • 2026 Season Analysis ({filteredRevenueData.length} Months)
                 </span>
               </div>
-              <div className="flex items-center gap-3 text-[11px]">
+              <div className="flex items-center gap-3 text-[11px] font-semibold">
                 {revenueChartMode === 'revenue' && (
                   <>
-                    <span className="flex items-center gap-1.5 text-[#FFD230]">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#FFD230]" /> Gross (₹)
+                    <span className="flex items-center gap-1.5 text-[#E85D1A]">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#E85D1A]" /> Gross (₹)
                     </span>
-                    <span className="flex items-center gap-1.5 text-[#10B981]">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#10B981]" /> Net Payout (₹)
+                    <span className="flex items-center gap-1.5 text-[#226F53]">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#226F53]" /> Net Payout (₹)
                     </span>
-                    <span className="flex items-center gap-1.5 text-[#64748B]">
-                      <span className="w-2.5 h-0.5 bg-[#64748B]" /> 2025 Benchmark
+                    <span className="flex items-center gap-1.5 text-[#6B6E80]">
+                      <span className="w-3 h-0.5 bg-[#8C8F9E]" /> 2025 Benchmark
                     </span>
                   </>
                 )}
                 {revenueChartMode === 'composed' && (
                   <>
-                    <span className="flex items-center gap-1.5 text-[#FF751F]">
-                      <span className="w-2.5 h-2.5 rounded-sm bg-[#FF751F]" /> Revenue (₹)
+                    <span className="flex items-center gap-1.5 text-[#E85D1A]">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-[#E85D1A]" /> Revenue (₹)
                     </span>
-                    <span className="flex items-center gap-1.5 text-[#4AB4A4]">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#4AB4A4]" /> Total Pax
+                    <span className="flex items-center gap-1.5 text-[#182A5C]">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#182A5C]" /> Total Pax
                     </span>
                   </>
                 )}
                 {revenueChartMode === 'growth' && (
-                  <span className="flex items-center gap-1.5 text-[#10B981]">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-[#10B981]" /> MoM Growth (%)
+                  <span className="flex items-center gap-1.5 text-[#226F53]">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#226F53]" /> MoM Growth (%)
                   </span>
                 )}
               </div>
@@ -734,26 +1645,26 @@ export const AdminAnalytics: React.FC = () => {
                   <AreaChart data={filteredRevenueData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                     <defs>
                       <linearGradient id="revenueGradient" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#FF751F" stopOpacity={0.45} />
-                        <stop offset="95%" stopColor="#FF751F" stopOpacity={0.0} />
+                        <stop offset="5%" stopColor="#E85D1A" stopOpacity={0.28} />
+                        <stop offset="95%" stopColor="#E85D1A" stopOpacity={0.0} />
                       </linearGradient>
                       <linearGradient id="netGradient" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#10B981" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#10B981" stopOpacity={0.0} />
+                        <stop offset="5%" stopColor="#226F53" stopOpacity={0.24} />
+                        <stop offset="95%" stopColor="#226F53" stopOpacity={0.0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#283677" opacity={0.6} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(27,29,42,0.08)" opacity={0.9} />
                     <XAxis
                       dataKey="monthLabel"
-                      stroke="#94A3B8"
-                      tick={{ fill: '#94A3B8', fontSize: 11 }}
-                      axisLine={{ stroke: '#283677' }}
+                      stroke="#6B6E80"
+                      tick={{ fill: '#6B6E80', fontSize: 11 }}
+                      axisLine={{ stroke: 'rgba(27,29,42,0.12)' }}
                       tickLine={false}
                     />
                     <YAxis
-                      stroke="#94A3B8"
-                      tick={{ fill: '#94A3B8', fontSize: 11 }}
-                      axisLine={{ stroke: '#283677' }}
+                      stroke="#6B6E80"
+                      tick={{ fill: '#6B6E80', fontSize: 11 }}
+                      axisLine={{ stroke: 'rgba(27,29,42,0.12)' }}
                       tickLine={false}
                       tickFormatter={(val) => `₹${val / 1000}k`}
                     />
@@ -761,7 +1672,7 @@ export const AdminAnalytics: React.FC = () => {
                     <Area
                       type="monotone"
                       dataKey="grossRevenue"
-                      stroke="#FFD230"
+                      stroke="#E85D1A"
                       strokeWidth={2.5}
                       fillOpacity={1}
                       fill="url(#revenueGradient)"
@@ -770,7 +1681,7 @@ export const AdminAnalytics: React.FC = () => {
                     <Area
                       type="monotone"
                       dataKey="netRevenue"
-                      stroke="#10B981"
+                      stroke="#226F53"
                       strokeWidth={2}
                       fillOpacity={1}
                       fill="url(#netGradient)"
@@ -779,7 +1690,7 @@ export const AdminAnalytics: React.FC = () => {
                     <Line
                       type="monotone"
                       dataKey="previousYearBenchmark"
-                      stroke="#64748B"
+                      stroke="#8C8F9E"
                       strokeWidth={1.5}
                       strokeDasharray="4 4"
                       dot={false}
@@ -788,35 +1699,35 @@ export const AdminAnalytics: React.FC = () => {
                   </AreaChart>
                 ) : revenueChartMode === 'composed' ? (
                   <ComposedChart data={filteredRevenueData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#283677" opacity={0.6} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(27,29,42,0.08)" opacity={0.9} />
                     <XAxis
                       dataKey="monthLabel"
-                      stroke="#94A3B8"
-                      tick={{ fill: '#94A3B8', fontSize: 11 }}
-                      axisLine={{ stroke: '#283677' }}
+                      stroke="#6B6E80"
+                      tick={{ fill: '#6B6E80', fontSize: 11 }}
+                      axisLine={{ stroke: 'rgba(27,29,42,0.12)' }}
                       tickLine={false}
                     />
                     <YAxis
                       yAxisId="left"
-                      stroke="#94A3B8"
-                      tick={{ fill: '#94A3B8', fontSize: 11 }}
-                      axisLine={{ stroke: '#283677' }}
+                      stroke="#6B6E80"
+                      tick={{ fill: '#6B6E80', fontSize: 11 }}
+                      axisLine={{ stroke: 'rgba(27,29,42,0.12)' }}
                       tickLine={false}
                       tickFormatter={(val) => `₹${val / 1000}k`}
                     />
                     <YAxis
                       yAxisId="right"
                       orientation="right"
-                      stroke="#4AB4A4"
-                      tick={{ fill: '#4AB4A4', fontSize: 11 }}
-                      axisLine={{ stroke: '#283677' }}
+                      stroke="#182A5C"
+                      tick={{ fill: '#182A5C', fontSize: 11 }}
+                      axisLine={{ stroke: 'rgba(27,29,42,0.12)' }}
                       tickLine={false}
                     />
                     <Tooltip content={<CustomRevenueTooltip />} />
                     <Bar
                       yAxisId="left"
                       dataKey="grossRevenue"
-                      fill="#FF751F"
+                      fill="#E85D1A"
                       radius={[6, 6, 0, 0]}
                       name="Gross Revenue (₹)"
                     />
@@ -824,33 +1735,33 @@ export const AdminAnalytics: React.FC = () => {
                       yAxisId="right"
                       type="monotone"
                       dataKey="paxCount"
-                      stroke="#4AB4A4"
+                      stroke="#182A5C"
                       strokeWidth={3}
-                      dot={{ r: 4, fill: '#4AB4A4' }}
+                      dot={{ r: 4, fill: '#182A5C' }}
                       name="Paid Attendees (Pax)"
                     />
                   </ComposedChart>
                 ) : (
                   <BarChart data={filteredRevenueData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#283677" opacity={0.6} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(27,29,42,0.08)" opacity={0.9} />
                     <XAxis
                       dataKey="monthLabel"
-                      stroke="#94A3B8"
-                      tick={{ fill: '#94A3B8', fontSize: 11 }}
-                      axisLine={{ stroke: '#283677' }}
+                      stroke="#6B6E80"
+                      tick={{ fill: '#6B6E80', fontSize: 11 }}
+                      axisLine={{ stroke: 'rgba(27,29,42,0.12)' }}
                       tickLine={false}
                     />
                     <YAxis
-                      stroke="#94A3B8"
-                      tick={{ fill: '#94A3B8', fontSize: 11 }}
-                      axisLine={{ stroke: '#283677' }}
+                      stroke="#6B6E80"
+                      tick={{ fill: '#6B6E80', fontSize: 11 }}
+                      axisLine={{ stroke: 'rgba(27,29,42,0.12)' }}
                       tickLine={false}
                       tickFormatter={(val) => `${val}%`}
                     />
                     <Tooltip content={<CustomRevenueTooltip />} />
                     <Bar
                       dataKey="momGrowthPercent"
-                      fill="#10B981"
+                      fill="#226F53"
                       radius={[6, 6, 0, 0]}
                       name="MoM Growth Rate (%)"
                     />
@@ -862,84 +1773,81 @@ export const AdminAnalytics: React.FC = () => {
 
           {/* Monthly Income Breakdown & Comparison Table */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-heading font-bold text-[#94A3B8] uppercase tracking-wider">
-                Monthly Income & MoM Growth Ledger ({filteredRevenueData.length} Months)
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-heading font-bold text-[#1B1D2A]">
+                Monthly Income &amp; MoM Growth Ledger ({filteredRevenueData.length} Months)
               </span>
-              <span className="text-[11px] text-[#4AB4A4]">
+              <span className="text-[11px] font-medium text-[#226F53]">
                 Direct automated settlement to Social Shuffle Pune bank account
               </span>
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-[#283677] bg-[#10173E]">
+            <div className="overflow-hidden rounded-2xl border border-[#1B1D2A]/10 bg-white">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#151E4D] text-[#94A3B8] uppercase font-semibold text-[10px] tracking-wider border-b border-[#283677]">
+                <table className="w-full text-left text-xs tabular-nums">
+                  <thead className="bg-[#F7F1E3] text-[#4A4C5C] font-bold text-[11px] uppercase tracking-wider border-b border-[#1B1D2A]/10">
                     <tr>
-                      <th className="py-2.5 px-4">Month</th>
-                      <th className="py-2.5 px-4">Gross Revenue</th>
-                      <th className="py-2.5 px-4">MoM Trend vs Prev Month</th>
-                      <th className="py-2.5 px-4 text-center">Paid Pax</th>
-                      <th className="py-2.5 px-4 text-center">Orders</th>
-                      <th className="py-2.5 px-4 text-right">Net Payout (₹)</th>
+                      <th className="py-3 px-4">Month</th>
+                      <th className="py-3 px-4">Gross Revenue</th>
+                      <th className="py-3 px-4">MoM Trend vs Prev Month</th>
+                      <th className="py-3 px-4 text-center">Paid Pax</th>
+                      <th className="py-3 px-4 text-center">Orders</th>
+                      <th className="py-3 px-4 text-right">Net Payout (₹)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#283677]/60">
+                  <tbody className="divide-y divide-[#1B1D2A]/8">
                     {filteredRevenueData.map((row) => {
                       const isUp = row.momGrowthPercent >= 0;
                       const isCurrent = row.status === 'Current';
                       return (
                         <tr
                           key={row.monthKey}
-                          className={`hover:bg-[#1A255C]/40 transition-colors ${
-                            isCurrent ? 'bg-[#10B981]/5' : ''
+                          className={`hover:bg-[#FDFCF4] transition-colors ${
+                            isCurrent ? 'bg-[#E6F4EE]/45' : ''
                           }`}
                         >
-                          <td className="py-2.5 px-4 whitespace-nowrap">
+                          <td className="py-3 px-4 whitespace-nowrap">
                             <div className="flex items-center gap-2">
-                              <span className={`w-2 h-2 rounded-full ${isCurrent ? 'bg-[#10B981] animate-pulse' : 'bg-[#4AB4A4]'}`} />
-                              <div>
-                                <span className="font-heading font-bold text-[#F8FAFC]">{row.fullMonthName}</span>
-                                {isCurrent && (
-                                  <span className="ml-2 text-[10px] px-1.5 py-0.2 rounded bg-[#10B981]/20 text-[#10B981] font-bold">
-                                    Current
-                                  </span>
-                                )}
-                              </div>
+                              <span className="font-heading font-bold text-[#1B1D2A]">{row.fullMonthName}</span>
+                              {isCurrent && (
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#E6F4EE] text-[#1B5E44] border border-[#226F53]/25 font-bold">
+                                  Current
+                                </span>
+                              )}
                             </div>
                           </td>
 
-                          <td className="py-2.5 px-4 whitespace-nowrap">
-                            <span className="font-heading font-bold text-[#FFD230] text-sm">
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span className="font-heading font-bold text-[#E85D1A] text-sm">
                               ₹{row.grossRevenue.toLocaleString()}
                             </span>
                           </td>
 
-                          <td className="py-2.5 px-4 whitespace-nowrap">
+                          <td className="py-3 px-4 whitespace-nowrap">
                             <span className={`inline-flex items-center gap-1 font-semibold ${
-                              isUp ? 'text-[#10B981]' : 'text-red-400'
+                              isUp ? 'text-[#226F53]' : 'text-[#D61E26]'
                             }`}>
                               {isUp ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
                               {isUp ? `+${row.momGrowthPercent}%` : `${row.momGrowthPercent}%`}
-                              <span className="text-[10px] text-[#94A3B8] font-normal">
+                              <span className="text-[11px] text-[#6B6E80] font-normal">
                                 ({isUp ? '+' : ''}₹{row.momGrowthAmount.toLocaleString()})
                               </span>
                             </span>
                           </td>
 
-                          <td className="py-2.5 px-4 text-center whitespace-nowrap">
-                            <span className="font-semibold text-[#F8FAFC]">
+                          <td className="py-3 px-4 text-center whitespace-nowrap">
+                            <span className="font-semibold text-[#1B1D2A]">
                               {row.paxCount}
                             </span>
                           </td>
 
-                          <td className="py-2.5 px-4 text-center whitespace-nowrap">
-                            <span className="text-[#38BDF8] font-mono">
+                          <td className="py-3 px-4 text-center whitespace-nowrap">
+                            <span className="text-[#4A4C5C] font-mono">
                               {row.transactionsCount}
                             </span>
                           </td>
 
-                          <td className="py-2.5 px-4 text-right whitespace-nowrap font-mono text-[#10B981] font-semibold">
+                          <td className="py-3 px-4 text-right whitespace-nowrap font-mono text-[#226F53] font-semibold">
                             ₹{row.netRevenue.toLocaleString()}
                           </td>
                         </tr>
@@ -950,101 +1858,115 @@ export const AdminAnalytics: React.FC = () => {
               </div>
             </div>
           </div>
-        </div>
+            </div>
+          </SmoothAccordion>
       </div>
+    </div>
 
       {/* SECTION: DAYWISE PARTICIPANT REGISTRATION ANALYTICS */}
-      <div className="p-6 rounded-2xl bg-[#151E4D] border border-[#283677] shadow-xl space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-[#283677]">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF751F] to-[#FFD230] flex items-center justify-center shadow-lg shadow-[#FF751F]/20 text-[#10173E]">
-              <BarChart2 className="w-5 h-5 font-bold" />
+      <div className="p-5 sm:p-6 card-cushion space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3.5 border-b border-[#1B1D2A]/10">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <BarChart2 className="w-4 h-4 text-[#E85D1A]" />
+              <h3 className="text-base font-heading font-bold text-[#1B1D2A]">
+                Daywise Participant Registrations
+              </h3>
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FDE4CF] text-[#B8430D] border border-[#E85D1A]/25 tabular-nums">
+                {newParticipantsThisMonthCount} Joined This Month
+              </span>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-heading font-bold text-[#F8FAFC]">
-                  Daywise Participant Registrations
-                </h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FF751F]/20 text-[#FF751F] border border-[#FF751F]/40">
-                  {newParticipantsThisMonthCount} Joined This Month
-                </span>
-              </div>
-              <p className="text-xs text-[#94A3B8]">
-                Daily registration volume, peak cohort days, and weekend arrival patterns across Pune
-              </p>
-            </div>
+            <p className="text-xs text-[#6B6E80] mt-0.5">
+              Daily registration volume, peak cohort days, and weekend arrival patterns across Pune
+            </p>
           </div>
 
-          {/* Timeframe Switcher Buttons */}
-          <div className="flex items-center gap-1.5 bg-[#10173E] p-1 rounded-xl border border-[#283677] text-xs">
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Timeframe Switcher Buttons */}
+            <div className="flex items-center gap-1 bg-[#F7F1E3] p-1 rounded-full border border-[#1B1D2A]/10 text-xs">
+              {(
+                [
+                  { id: 'month', label: 'This Month (Day-by-Day)', withIcon: true },
+                  { id: '14days', label: 'Last 14 Days', withIcon: false },
+                  { id: '30days', label: 'Last 30 Days', withIcon: false }
+                ] as const
+              ).map(item => {
+                const isActive = daywiseTimeframe === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => setDaywiseTimeframe(item.id)}
+                    className={`relative px-3 py-1.5 rounded-full font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+                      isActive ? 'text-[#FDFCF4]' : 'text-[#4A4C5C] hover:text-[#1B1D2A]'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="analytics-daywise-range-pill"
+                        transition={SPRING_PLAYFUL}
+                        className="absolute inset-0 rounded-full bg-[#182A5C] shadow-[0_2px_0_#0C1740]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {item.withIcon && <CalendarDays className="w-3.5 h-3.5 relative z-10" />}
+                    <span className="relative z-10">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
             <button
-              onClick={() => setDaywiseTimeframe('month')}
-              className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 ${
-                daywiseTimeframe === 'month'
-                  ? 'bg-[#FF751F] text-white shadow'
-                  : 'text-[#94A3B8] hover:text-[#F8FAFC]'
-              }`}
+              type="button"
+              onClick={() => toggleSection('daywiseRegistrations')}
+              title={collapsedSections.daywiseRegistrations ? 'Expand section' : 'Collapse section'}
+              className="p-1.5 rounded-full bg-[#F7F1E3] hover:bg-[#EFE7D4] border border-[#1B1D2A]/12 text-[#6B6E80] hover:text-[#1B1D2A] transition-colors"
             >
-              <CalendarDays className="w-3.5 h-3.5" />
-              This Month (Day-by-Day)
-            </button>
-            <button
-              onClick={() => setDaywiseTimeframe('14days')}
-              className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${
-                daywiseTimeframe === '14days'
-                  ? 'bg-[#FF751F] text-white shadow'
-                  : 'text-[#94A3B8] hover:text-[#F8FAFC]'
-              }`}
-            >
-              Last 14 Days
-            </button>
-            <button
-              onClick={() => setDaywiseTimeframe('30days')}
-              className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${
-                daywiseTimeframe === '30days'
-                  ? 'bg-[#FF751F] text-white shadow'
-                  : 'text-[#94A3B8] hover:text-[#F8FAFC]'
-              }`}
-            >
-              Last 30 Days
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-150 ${
+                  collapsedSections.daywiseRegistrations ? '' : 'rotate-180'
+                }`}
+              />
             </button>
           </div>
         </div>
 
+        <SmoothAccordion isOpen={!collapsedSections.daywiseRegistrations}>
+          <div className="space-y-6">
+
         {/* Peak Registration Summary Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="p-3.5 rounded-xl bg-[#1A255C]/70 border border-[#283677] flex items-center justify-between">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 tabular-nums">
+          <div className="p-4 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10 flex items-center justify-between gap-2">
             <div>
-              <span className="text-[11px] text-[#94A3B8] block">Peak Registration Day</span>
-              <span className="text-sm font-heading font-bold text-[#FFD230]">
+              <span className="text-[11px] text-[#6B6E80] font-medium block">Peak Registration Day</span>
+              <span className="text-sm font-heading font-bold text-[#1B1D2A]">
                 {peakDayEntry ? `${peakDayEntry.label} (${peakDayEntry.dayOfWeek})` : 'N/A'}
               </span>
             </div>
-            <div className="px-2.5 py-1 rounded-lg bg-[#FFD230]/20 text-[#FFD230] font-bold text-xs border border-[#FFD230]/30">
+            <div className="px-2.5 py-1 rounded-full bg-[#FEF4D6] text-[#8A5600] font-bold text-xs border border-[#F4B63F]/50 shrink-0">
               {peakDayEntry.count} new shufflers
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#1A255C]/70 border border-[#283677] flex items-center justify-between">
+          <div className="p-4 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10 flex items-center justify-between gap-2">
             <div>
-              <span className="text-[11px] text-[#94A3B8] block">Daily Signup Velocity</span>
-              <span className="text-sm font-heading font-bold text-[#4AB4A4]">
+              <span className="text-[11px] text-[#6B6E80] font-medium block">Daily Signup Velocity</span>
+              <span className="text-sm font-heading font-bold text-[#226F53]">
                 {(newParticipantsThisMonthCount / Math.max(1, timelineDays.length)).toFixed(1)} shufflers / day
               </span>
             </div>
-            <div className="px-2.5 py-1 rounded-lg bg-[#4AB4A4]/20 text-[#4AB4A4] font-bold text-xs border border-[#4AB4A4]/30">
+            <div className="px-2.5 py-1 rounded-full bg-[#E6F4EE] text-[#1B5E44] font-bold text-xs border border-[#226F53]/25 shrink-0">
               Active Growth
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#1A255C]/70 border border-[#283677] flex items-center justify-between">
+          <div className="p-4 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10 flex items-center justify-between gap-2">
             <div>
-              <span className="text-[11px] text-[#94A3B8] block">Weekend vs Weekday Signups</span>
-              <span className="text-sm font-heading font-bold text-[#F8FAFC]">
+              <span className="text-[11px] text-[#6B6E80] font-medium block">Weekend vs Weekday Signups</span>
+              <span className="text-sm font-heading font-bold text-[#1B1D2A]">
                 {daywiseData.filter(d => d.isWeekend).reduce((acc, c) => acc + c.count, 0)} Weekend • {daywiseData.filter(d => !d.isWeekend).reduce((acc, c) => acc + c.count, 0)} Weekday
               </span>
             </div>
-            <div className="px-2.5 py-1 rounded-lg bg-[#FF751F]/20 text-[#FF751F] font-bold text-xs border border-[#FF751F]/30">
+            <div className="px-2.5 py-1 rounded-full bg-[#FDE4CF] text-[#B8430D] font-bold text-xs border border-[#E85D1A]/25 shrink-0">
               Pre-Event Surge
             </div>
           </div>
@@ -1052,12 +1974,12 @@ export const AdminAnalytics: React.FC = () => {
 
         {/* Visual Bar Histogram of Daily Registrations */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs text-[#94A3B8]">
-            <span>Registration Volume Histogram</span>
-            <span className="text-[11px]">Hover or click a bar to inspect attendees</span>
+          <div className="flex items-center justify-between text-xs text-[#6B6E80]">
+            <span className="font-heading font-bold text-[#1B1D2A]">Registration Volume Histogram</span>
+            <span className="text-[11px]">Click a bar to inspect attendees</span>
           </div>
 
-          <div className="p-4 rounded-xl bg-[#10173E] border border-[#283677] overflow-x-auto">
+          <div className="p-4 rounded-2xl bg-[#FDFCF4] border border-[#1B1D2A]/10 overflow-x-auto">
             <div className="min-w-[620px] flex items-end gap-2 h-44 pt-4 pb-2">
               {daywiseData.map((d) => {
                 const heightPercent = d.count > 0 ? Math.max(18, Math.round((d.count / maxDailyCount) * 100)) : 6;
@@ -1071,33 +1993,29 @@ export const AdminAnalytics: React.FC = () => {
                     className="flex-1 flex flex-col items-center justify-end h-full group cursor-pointer"
                   >
                     <div className={`text-[10px] font-bold mb-1 transition-all ${
-                      hasParticipants ? 'text-[#FFD230]' : 'text-[#64748B]'
+                      isSelected ? 'text-[#E85D1A]' : hasParticipants ? 'text-[#182A5C]' : 'text-[#8C8F9E]'
                     }`}>
                       {hasParticipants ? `+${d.count}` : ''}
                     </div>
 
                     <div
-                      className={`w-full rounded-t-lg transition-all duration-300 relative ${
+                      className={`w-full rounded-t-lg transition-colors relative ${
                         isSelected
-                          ? 'bg-gradient-to-t from-[#FF751F] to-[#FFD230] shadow-lg shadow-[#FF751F]/40 border-2 border-white'
+                          ? 'bg-[#E85D1A]'
                           : hasParticipants
-                          ? 'bg-gradient-to-t from-[#FF751F] to-[#4AB4A4] group-hover:from-[#FF751F] group-hover:to-[#FFD230] group-hover:scale-105'
-                          : 'bg-[#151E4D] border border-[#202B61]'
+                          ? 'bg-[#226F53] group-hover:bg-[#E85D1A]'
+                          : 'bg-[#EFE7D4] border border-[#1B1D2A]/8'
                       }`}
                       style={{ height: `${heightPercent}%` }}
-                    >
-                      {d.isWeekend && hasParticipants && (
-                        <div className="absolute top-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[#FFD230]" title="Weekend registration" />
-                      )}
-                    </div>
+                    />
 
                     <div className="mt-2 text-center">
-                      <span className={`block text-[9px] font-bold ${
-                        isSelected ? 'text-[#FF751F]' : d.isWeekend ? 'text-[#4AB4A4]' : 'text-[#94A3B8]'
+                      <span className={`block text-[10px] font-bold ${
+                        isSelected ? 'text-[#E85D1A]' : d.isWeekend ? 'text-[#226F53]' : 'text-[#4A4C5C]'
                       }`}>
                         {d.label.split(' ')[1]}
                       </span>
-                      <span className="block text-[8px] text-[#64748B]">
+                      <span className="block text-[9px] text-[#8C8F9E]">
                         {d.dayOfWeek}
                       </span>
                     </div>
@@ -1109,23 +2027,23 @@ export const AdminAnalytics: React.FC = () => {
         </div>
 
         {/* DAY-OF-WEEK REGISTRATION PATTERN (CONCISE RECHARTS CHART) */}
-        <div className="p-4 rounded-xl bg-[#1A255C]/50 border border-[#283677] space-y-2">
+        <div className="p-4 sm:p-5 rounded-2xl bg-[#FDFCF4] border border-[#1B1D2A]/10 space-y-2.5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 text-xs">
             <div className="flex items-center gap-2">
-              <span className="font-heading font-bold text-[#F8FAFC]">
+              <span className="font-heading font-bold text-[#1B1D2A]">
                 Day-of-Week Registration Pattern
               </span>
-              <span className="text-[11px] text-[#94A3B8]">
+              <span className="text-[11px] text-[#6B6E80]">
                 (Weekly velocity breakdown across days)
               </span>
             </div>
-            <div className="flex items-center gap-2 text-[11px]">
-              <span className="text-[#FFD230] font-semibold">
-                Peak: Sunday ({maxDayOfWeek} signups)
+            <div className="flex items-center gap-2 text-[11px] font-semibold">
+              <span className="text-[#945D06]">
+                Peak: {communityIntelligence.peakRegistrationDayName} ({maxDayOfWeek} signups)
               </span>
-              <span className="text-[#64748B]">•</span>
-              <span className="text-[#4AB4A4]">
-                Weekend surge ahead of Sunday meetups
+              <span className="text-[#8C8F9E]">•</span>
+              <span className="text-[#226F53]">
+                {communityIntelligence.weekendEventShare}% of events hosted on weekends
               </span>
             </div>
           </div>
@@ -1133,32 +2051,32 @@ export const AdminAnalytics: React.FC = () => {
           <div className="h-28 w-full pt-1">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={dayOfWeekChartData} margin={{ top: 8, right: 10, left: -25, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#283677" opacity={0.4} vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(27,29,42,0.08)" opacity={0.9} vertical={false} />
                 <XAxis
                   dataKey="day"
-                  stroke="#94A3B8"
-                  tick={{ fill: '#94A3B8', fontSize: 11 }}
-                  axisLine={{ stroke: '#283677' }}
+                  stroke="#6B6E80"
+                  tick={{ fill: '#6B6E80', fontSize: 11 }}
+                  axisLine={{ stroke: 'rgba(27,29,42,0.12)' }}
                   tickLine={false}
                 />
                 <YAxis
-                  stroke="#94A3B8"
-                  tick={{ fill: '#94A3B8', fontSize: 10 }}
-                  axisLine={{ stroke: '#283677' }}
+                  stroke="#6B6E80"
+                  tick={{ fill: '#6B6E80', fontSize: 10 }}
+                  axisLine={{ stroke: 'rgba(27,29,42,0.12)' }}
                   tickLine={false}
                   allowDecimals={false}
                 />
                 <Tooltip
-                  cursor={{ fill: 'rgba(255, 117, 31, 0.08)' }}
+                  cursor={{ fill: 'rgba(232, 93, 26, 0.08)' }}
                   content={({ active, payload }) => {
                     if (!active || !payload || !payload.length) return null;
                     const d = payload[0].payload;
                     return (
-                      <div className="px-3 py-1.5 rounded-lg bg-[#10173E] border border-[#283677] text-xs shadow-xl space-y-0.5">
-                        <div className="font-heading font-bold text-[#F8FAFC]">{d.fullName}</div>
+                      <div className="px-3 py-2 rounded-xl bg-white border border-[#1B1D2A]/14 text-xs shadow-xl space-y-0.5">
+                        <div className="font-heading font-bold text-[#1B1D2A]">{d.fullName}</div>
                         <div className="flex items-center gap-1.5 text-[11px]">
-                          <span className="text-[#94A3B8]">New registrations:</span>
-                          <span className="font-bold text-[#FFD230] font-mono">{d.signups}</span>
+                          <span className="text-[#6B6E80]">New registrations:</span>
+                          <span className="font-bold text-[#E85D1A] font-mono">{d.signups}</span>
                         </div>
                       </div>
                     );
@@ -1166,8 +2084,8 @@ export const AdminAnalytics: React.FC = () => {
                 />
                 <Bar
                   dataKey="signups"
-                  radius={[4, 4, 0, 0]}
-                  fill="#4AB4A4"
+                  radius={[6, 6, 0, 0]}
+                  fill="#182A5C"
                 />
               </BarChart>
             </ResponsiveContainer>
@@ -1177,31 +2095,31 @@ export const AdminAnalytics: React.FC = () => {
         {/* Daywise Breakdown Table */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h4 className="text-xs font-heading font-bold text-[#94A3B8] uppercase tracking-wider">
+            <h4 className="text-xs font-heading font-bold text-[#1B1D2A]">
               Day-by-Day Registration Activity Log ({timelineDays.length} Days)
             </h4>
             {selectedDayKey && (
               <button
                 onClick={() => setSelectedDayKey(null)}
-                className="text-xs text-[#FF751F] hover:underline flex items-center gap-1"
+                className="text-xs font-semibold text-[#E85D1A] hover:underline flex items-center gap-1"
               >
-                <X className="w-3 h-3" /> Clear day filter
+                <X className="w-3.5 h-3.5" /> Clear day filter
               </button>
             )}
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-[#283677] bg-[#10173E]">
+          <div className="overflow-hidden rounded-2xl border border-[#1B1D2A]/10 bg-white">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[#151E4D] text-[#94A3B8] uppercase font-semibold text-[10px] tracking-wider border-b border-[#283677]">
+                <thead className="bg-[#F7F1E3] text-[#4A4C5C] font-bold text-[11px] uppercase tracking-wider border-b border-[#1B1D2A]/10">
                   <tr>
-                    <th className="py-2.5 px-4">Date & Day</th>
-                    <th className="py-2.5 px-4 text-center">New Signups</th>
-                    <th className="py-2.5 px-4">Newly Registered Shufflers</th>
-                    <th className="py-2.5 px-4">Pune Localities</th>
+                    <th className="py-3 px-4">Date &amp; Day</th>
+                    <th className="py-3 px-4 text-center">New Signups</th>
+                    <th className="py-3 px-4">Newly Registered Shufflers</th>
+                    <th className="py-3 px-4">Pune Localities</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#283677]/60">
+                <tbody className="divide-y divide-[#1B1D2A]/8">
                   {daywiseData
                     .filter(d => (selectedDayKey ? d.dateKey === selectedDayKey : true))
                     .map((item) => {
@@ -1209,70 +2127,69 @@ export const AdminAnalytics: React.FC = () => {
                       return (
                         <tr
                           key={item.dateKey}
-                          className={`hover:bg-[#1A255C]/40 transition-colors ${
-                            selectedDayKey === item.dateKey ? 'bg-[#FF751F]/10' : ''
+                          className={`hover:bg-[#FDFCF4] transition-colors ${
+                            selectedDayKey === item.dateKey ? 'bg-[#FDE4CF]/35' : ''
                           }`}
                         >
-                          <td className="py-2.5 px-4 whitespace-nowrap">
-                            <div className="flex items-center gap-2">
-                              <span className={`w-2 h-2 rounded-full ${hasRegs ? 'bg-[#4AB4A4]' : 'bg-[#64748B]/40'}`} />
-                              <div>
-                                <span className="font-heading font-bold text-[#F8FAFC]">{item.label}</span>
-                                <span className="text-[10px] text-[#94A3B8] ml-1.5">({item.dayOfWeek})</span>
-                              </div>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <div>
+                              <span className={`font-heading font-bold ${hasRegs ? 'text-[#1B1D2A]' : 'text-[#6B6E80]'}`}>
+                                {item.label}
+                              </span>
+                              <span className="text-[11px] text-[#8C8F9E] ml-1.5">({item.dayOfWeek})</span>
                             </div>
                           </td>
 
-                          <td className="py-2.5 px-4 text-center whitespace-nowrap">
+                          <td className="py-3 px-4 text-center whitespace-nowrap">
                             {hasRegs ? (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#FF751F]/20 text-[#FF751F] border border-[#FF751F]/40">
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FDE4CF] text-[#B8430D] border border-[#E85D1A]/25 tabular-nums">
                                 +{item.count} shufflers
                               </span>
                             ) : (
-                              <span className="text-[#64748B] text-[11px]">0</span>
+                              <span className="text-[#8C8F9E] text-[11px]">0</span>
                             )}
                           </td>
 
-                          <td className="py-2.5 px-4">
+                          <td className="py-3 px-4">
                             {hasRegs ? (
                               <div className="flex flex-wrap items-center gap-2">
                                 {item.participants.map(p => (
                                   <div
                                     key={p.id}
-                                    className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#151E4D] border border-[#283677] text-xs"
+                                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F7F1E3] border border-[#1B1D2A]/10 text-xs"
                                     title={`Username: @${p.username || p.name} • Email: ${p.email}`}
                                   >
                                     <img
                                       src={p.avatar}
                                       alt={p.name}
-                                      className="w-4 h-4 rounded-full object-cover border border-[#4AB4A4]/50"
+                                      className="w-4 h-4 rounded-full object-cover border border-[#1B1D2A]/15"
                                     />
-                                    <span className="font-semibold text-[#F8FAFC]">{p.name}</span>
+                                    <span className="font-semibold text-[#1B1D2A]">{p.name}</span>
                                     {p.username && (
-                                      <span className="text-[10px] text-[#94A3B8]">(@{p.username})</span>
+                                      <span className="text-[10px] text-[#6B6E80]">(@{p.username})</span>
                                     )}
                                   </div>
                                 ))}
                               </div>
                             ) : (
-                              <span className="text-[11px] text-[#64748B] italic">No registrations on this date</span>
+                              <span className="text-[11px] text-[#8C8F9E] italic">No registrations on this date</span>
                             )}
                           </td>
 
-                          <td className="py-2.5 px-4 whitespace-nowrap">
+                          <td className="py-3 px-4 whitespace-nowrap">
                             {hasRegs ? (
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 {Array.from(new Set(item.participants.map(p => p.area || 'Pune Central'))).map(area => (
                                   <span
                                     key={area}
-                                    className="px-2 py-0.5 rounded-md bg-[#4AB4A4]/15 text-[#4AB4A4] border border-[#4AB4A4]/30 font-medium text-[10px]"
+                                    className="px-2.5 py-0.5 rounded-full bg-[#E6F4EE] text-[#1B5E44] border border-[#226F53]/25 font-semibold text-[10px]"
                                   >
                                     {area}
                                   </span>
                                 ))}
                               </div>
                             ) : (
-                              <span className="text-[10px] text-[#64748B]">—</span>
+                              <span className="text-[10px] text-[#8C8F9E]">—</span>
                             )}
                           </td>
                         </tr>
@@ -1283,488 +2200,628 @@ export const AdminAnalytics: React.FC = () => {
             </div>
           </div>
         </div>
+          </div>
+        </SmoothAccordion>
       </div>
 
       {/* SECTION: COMMUNITY GROWTH FORECAST CARD */}
-      <div className="p-6 rounded-2xl bg-gradient-to-br from-[#151E4D] via-[#1A255C] to-[#141C48] border-2 border-[#FF751F]/30 shadow-2xl relative overflow-hidden">
-        <div className="absolute -top-24 -right-24 w-72 h-72 bg-[#FF751F]/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -left-24 w-72 h-72 bg-[#4AB4A4]/10 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-[#283677]">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF751F] to-[#FFD230] flex items-center justify-center shadow-lg shadow-[#FF751F]/20 text-[#10173E]">
-                <TrendingUp className="w-5 h-5 font-bold" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-lg font-heading font-bold text-[#F8FAFC]">
-                    Community Growth Forecast
-                  </h3>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FF751F]/20 text-[#FF751F] border border-[#FF751F]/40">
-                    Historical Spikes Model
-                  </span>
-                </div>
-                <p className="text-xs text-[#94A3B8]">
-                  Derived from {events.length} Pune editions and {registrations.length}+ registered attendee time-slot spikes
-                </p>
-              </div>
+      <div className="p-5 sm:p-6 card-cushion">
+        <div className="space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-[#1B1D2A]/10">
+            <div>
+              <h3 className="text-lg font-heading font-bold text-[#1B1D2A] flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-[#E85D1A]" />
+                <span>Community Growth Forecast</span>
+              </h3>
+              <p className="text-xs text-[#6B6E80] mt-0.5 tabular-nums">
+                Based on {events.length} events, {registrations.length} registrations, {participants.length} profiles, {feedbackList.length} feedback logs &amp; {communityIntelligence.totalConqueredAcrossCommunity} conquered games
+              </p>
             </div>
 
-            <div className="flex items-center gap-3">
-              <div className="px-3 py-1.5 rounded-xl bg-[#10173E] border border-[#283677] text-right">
-                <span className="text-[10px] text-[#94A3B8] block">Historical Fill Velocity</span>
-                <span className="text-sm font-heading font-bold text-[#4AB4A4]">{averageFillRate}% avg capacity</span>
+            <div className="flex items-center gap-2.5 flex-wrap tabular-nums">
+              <div className="px-3.5 py-2 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10 text-right">
+                <span className="text-[10px] text-[#6B6E80] font-medium block">Historical Fill Velocity</span>
+                <span className="text-sm font-heading font-bold text-[#226F53]">{averageFillRate}% avg capacity</span>
               </div>
-              <div className="px-3 py-1.5 rounded-xl bg-[#10173E] border border-[#283677] text-right">
-                <span className="text-[10px] text-[#94A3B8] block">Projected Q4 Growth</span>
-                <span className="text-sm font-heading font-bold text-[#FFD230]">+24% attendance</span>
+              <div className="px-3.5 py-2 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10 text-right">
+                <span className="text-[10px] text-[#6B6E80] font-medium block">Projected Next-Cycle Growth</span>
+                <span className="text-sm font-heading font-bold text-[#945D06]">+{communityIntelligence.projectedAttendanceGrowthPct}% attendance</span>
               </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl bg-[#10173E]/80 border border-[#283677] hover:border-[#FFD230]/50 transition-all space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-[#FFD230]">
-                  <Clock className="w-4 h-4" />
-                  <span className="text-xs font-heading font-bold uppercase tracking-wider">Suggested Best Time</span>
-                </div>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#FFD230]/15 text-[#FFD230] font-semibold">
-                  Peak Attendance
-                </span>
-              </div>
-
-              <div>
-                <div className="text-base font-heading font-bold text-[#F8FAFC]">
-                  Sunday, 3:30 PM – 7:30 PM
-                </div>
-                <div className="text-xs text-[#4AB4A4] font-medium mt-0.5">
-                  96.4% on-time arrival rate • Lowest cancellation &lt; 3.2%
-                </div>
-              </div>
-
-              <div className="text-xs text-[#94A3B8] leading-relaxed pt-2 border-t border-[#202B61] space-y-1">
-                <p>
-                  • <strong>Why it works:</strong> Post-lunch weekend relaxation window. Ample daylight arrival, easiest cafe parking, and ends before Sunday evening rush.
-                </p>
-                <p>
-                  • <strong>Alternative Slot:</strong> Saturday 5:30 PM – 9:00 PM for Social Deduction & tournament nights (Secret Hitler, Blood on the Clocktower).
-                </p>
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-[#10173E]/80 border border-[#283677] hover:border-[#FF751F]/50 transition-all space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-[#FF751F]">
-                  <MapPin className="w-4 h-4" />
-                  <span className="text-xs font-heading font-bold uppercase tracking-wider">Suggested Best Place</span>
-                </div>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#FF751F]/15 text-[#FF751F] font-semibold">
-                  Dual-Hub Strategy
-                </span>
-              </div>
-
-              <div>
-                <div className="text-base font-heading font-bold text-[#F8FAFC]">
-                  Primary: Koregaon Park / Kalyani Nagar
-                </div>
-                <div className="text-xs text-[#FF751F] font-medium mt-0.5">
-                  Expansion Hub: Baner & Balewadi High Street
-                </div>
-              </div>
-
-              <div className="text-xs text-[#94A3B8] leading-relaxed pt-2 border-t border-[#202B61] space-y-1">
-                <p>
-                  • <strong>Primary Hub (East):</strong> {eastPercent}% of current regulars reside in KP & Kalyani Nagar. High brewpub and cafe density with great footfall.
-                </p>
-                <p>
-                  • <strong>Expansion Hub (West):</strong> {westPercent}% of shufflers live in Baner/Wakad/Aundh. Meetup #33 at Pagdandi Baner sold out 100% in 48h.
-                </p>
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-[#10173E]/80 border border-[#283677] hover:border-[#4AB4A4]/50 transition-all space-y-3">
-              <div className="flex items-center gap-2 text-[#4AB4A4]">
-                <Target className="w-4 h-4" />
-                <span className="text-xs font-heading font-bold uppercase tracking-wider">Past Spikes & Capacity</span>
-              </div>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#4AB4A4]/15 text-[#4AB4A4] font-semibold">
-                Capacity Sizing
-              </span>
-
-              <div>
-                <div className="text-base font-heading font-bold text-[#F8FAFC]">
-                  Optimal Capacity: 75–85 Players
-                </div>
-                <div className="text-xs text-[#4AB4A4] font-medium mt-0.5">
-                  12–14 game tables • 3 host facilitators recommended
-                </div>
-              </div>
-
-              <div className="text-xs text-[#94A3B8] leading-relaxed pt-2 border-t border-[#202B61] space-y-1">
-                <p>
-                  • <strong>Spike Window:</strong> Peak table pressure occurs at <strong>4:45 PM</strong> (Wave 2 arrivals). Pre-assigning tables at registration speeds seating by 65%.
-                </p>
-                <p>
-                  • <strong>Revenue Forecast:</strong> At ₹350 ticket pricing, an 80-capacity meetup generates ₹28,000 gross per Sunday edition.
-                </p>
-              </div>
+              <button
+                type="button"
+                onClick={() => toggleSection('growthForecast')}
+                title={collapsedSections.growthForecast ? 'Expand section' : 'Collapse section'}
+                className="p-1.5 rounded-full bg-[#F7F1E3] hover:bg-[#EFE7D4] border border-[#1B1D2A]/12 text-[#6B6E80] hover:text-[#1B1D2A] transition-colors"
+              >
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-150 ${
+                    collapsedSections.growthForecast ? '' : 'rotate-180'
+                  }`}
+                />
+              </button>
             </div>
           </div>
 
-          {/* Historical Meetup Performance Breakdown */}
-          <div className="pt-2">
-            <h4 className="text-xs font-heading font-bold text-[#94A3B8] uppercase tracking-wider mb-2.5">
-              Historical Event Attendance Spikes & Fill Rate Analysis
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              {eventFillStats.map(({ event, paxBooked, capacity, fillRate }) => (
-                <div
-                  key={event.id}
-                  className="p-3 rounded-xl bg-[#10173E]/60 border border-[#283677] flex flex-col justify-between text-xs space-y-2"
-                >
+          <SmoothAccordion isOpen={!collapsedSections.growthForecast}>
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 tabular-nums">
+                <div className="p-4 sm:p-5 rounded-2xl bg-[#FDFCF4] border border-[#1B1D2A]/10 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-[#945D06]">
+                      <Clock className="w-4 h-4" />
+                      <span className="text-xs font-heading font-bold">Best Performing Slot</span>
+                    </div>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#FEF4D6] text-[#8A5600] border border-[#F4B63F]/50 font-bold">
+                      {communityIntelligence.primarySlot.fillRate}% Avg Fill
+                    </span>
+                  </div>
+
                   <div>
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-heading font-bold text-[#F8FAFC] truncate">
-                        #{event.number || event.id.replace('ev-', '')} {event.area}
-                      </span>
-                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                        fillRate >= 95 ? 'bg-[#4AB4A4]/20 text-[#4AB4A4]' : 'bg-[#FF751F]/20 text-[#FF751F]'
-                      }`}>
-                        {fillRate}% fill
-                      </span>
+                    <div className="text-base font-heading font-bold text-[#1B1D2A]">
+                      {communityIntelligence.primarySlot.label}
                     </div>
-                    <div className="text-[11px] text-[#94A3B8] truncate mt-0.5">
-                      {event.venue}
-                    </div>
-                    <div className="text-[10px] text-[#64748B] mt-0.5">
-                      {event.time}
+                    <div className="text-xs text-[#226F53] font-semibold mt-0.5">
+                      {communityIntelligence.primarySlot.arrivalRate}% check-in rate · {communityIntelligence.primarySlot.cancelPct}% cancellation
                     </div>
                   </div>
 
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-[10px] text-[#94A3B8]">
-                      <span>RSVP pax: <strong>{paxBooked}</strong></span>
-                      <span>Cap: <strong>{capacity}</strong></span>
-                    </div>
-                    <div className="w-full h-1.5 bg-[#151E4D] rounded-full overflow-hidden border border-[#202B61]">
-                      <div
-                        className="h-full bg-gradient-to-r from-[#FF751F] to-[#4AB4A4] rounded-full"
-                        style={{ width: `${Math.min(100, fillRate)}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* SECTION: REAL-TIME TAB VISITS & NAVIGATION TELEMETRY */}
-      <div className="p-5 rounded-2xl bg-[#151E4D] border border-[#283677] shadow-xl space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#FF751F]/15 flex items-center justify-center text-[#FF751F]">
-              <Eye className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-heading font-bold text-[#F8FAFC]">
-                Live Screen & Tab Traffic Telemetry
-              </h3>
-              <p className="text-xs text-[#94A3B8]">
-                Real-time pageview telemetry tracking most visited sections across members and organizers
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 bg-[#10173E] p-1 rounded-xl border border-[#283677] text-xs">
-            <button
-              onClick={() => setActiveTabTelemetryFilter('all')}
-              className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
-                activeTabTelemetryFilter === 'all'
-                  ? 'bg-[#FF751F] text-white shadow'
-                  : 'text-[#94A3B8] hover:text-[#F8FAFC]'
-              }`}
-            >
-              All Tabs ({tabEntries.length})
-            </button>
-            <button
-              onClick={() => setActiveTabTelemetryFilter('participant')}
-              className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
-                activeTabTelemetryFilter === 'participant'
-                  ? 'bg-[#FF751F] text-white shadow'
-                  : 'text-[#94A3B8] hover:text-[#F8FAFC]'
-              }`}
-            >
-              Participant Views
-            </button>
-            <button
-              onClick={() => setActiveTabTelemetryFilter('admin')}
-              className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
-                activeTabTelemetryFilter === 'admin'
-                  ? 'bg-[#FF751F] text-white shadow'
-                  : 'text-[#94A3B8] hover:text-[#F8FAFC]'
-              }`}
-            >
-              Admin Operations
-            </button>
-          </div>
-        </div>
-
-        <div className="space-y-3">
-          {filteredTabEntries.map(([tabName, count], index) => {
-            const pct = Math.round((count / totalTabViews) * 100);
-            const isTop = index === 0;
-            return (
-              <div key={tabName} className="space-y-1.5 p-2.5 rounded-xl bg-[#1A255C]/50 border border-[#283677]/60 hover:border-[#283677] transition-all">
-                <div className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className={`w-5 h-5 rounded-md flex items-center justify-center font-bold text-[10px] ${
-                      isTop
-                        ? 'bg-[#FF751F] text-white'
-                        : 'bg-[#10173E] text-[#94A3B8] border border-[#283677]'
-                    }`}>
-                      #{index + 1}
-                    </span>
-                    <span className="font-heading font-bold text-[#F8FAFC]">{tabName}</span>
-                    {isTop && (
-                      <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-[#FF751F]/20 text-[#FF751F] border border-[#FF751F]/30">
-                        Top Visited
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-[#94A3B8]">
-                      <strong className="text-[#F8FAFC]">{count}</strong> visits
-                    </span>
-                    <span className="font-mono text-[11px] font-semibold text-[#4AB4A4] w-12 text-right">
-                      {pct}%
-                    </span>
+                  <div className="text-xs text-[#4A4C5C] leading-relaxed pt-2.5 border-t border-[#1B1D2A]/8 space-y-1.5">
+                    <p>
+                      • <strong className="text-[#1B1D2A]">Live Slot Yield:</strong> Across {communityIntelligence.primarySlot.eventsCount || 1} meetup(s), this window drew{' '}
+                      <strong className="text-[#1B1D2A]">{communityIntelligence.primarySlot.totalPax}</strong> total attendees with strong arrival reliability.
+                    </p>
+                    <p>
+                      • <strong className="text-[#1B1D2A]">Runner-Up / Cadence:</strong>{' '}
+                      {communityIntelligence.secondarySlot
+                        ? `${communityIntelligence.secondarySlot.label} (${communityIntelligence.secondarySlot.fillRate}% fill across ${communityIntelligence.secondarySlot.eventsCount} meetup(s)).`
+                        : `${communityIntelligence.weekendEventShare}% of meetups currently run on weekends — testing a Thursday/Saturday evening batch can capture weekday players.`}
+                    </p>
                   </div>
                 </div>
 
-                <div className="w-full h-2 bg-[#10173E] rounded-full overflow-hidden border border-[#202B61]">
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ${
-                      isTop
-                        ? 'bg-gradient-to-r from-[#FF751F] to-[#FFD230]'
-                        : 'bg-gradient-to-r from-[#283677] to-[#4AB4A4]'
-                    }`}
-                    style={{ width: `${Math.max(4, pct)}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* SECTION: DYNAMICALLY CREATED SUMMARY BY DATA ANALYSIS */}
-      <div className="p-6 rounded-2xl bg-[#151E4D] border border-[#283677] shadow-xl space-y-6">
-        <div className="flex items-center justify-between pb-3 border-b border-[#283677]">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#FFD230]/15 flex items-center justify-center text-[#FFD230]">
-              <Sparkles className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-base font-heading font-bold text-[#F8FAFC]">
-                Dynamically Generated Community Summary
-              </h3>
-              <p className="text-xs text-[#94A3B8]">
-                Algorithmic insights derived point-wise from live Pune registration patterns and database feedback
-              </p>
-            </div>
-          </div>
-
-          <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[#4AB4A4]/15 text-[#4AB4A4] border border-[#4AB4A4]/30">
-            Real-Time Analysis
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          {/* Column 1: What's Working */}
-          <div className="p-4 rounded-xl bg-[#1A255C] border border-[#283677] space-y-3">
-            <div className="flex items-center gap-2 text-[#4AB4A4] font-heading font-bold text-sm">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>What's Working (Strengths)</span>
-            </div>
-
-            <div className="space-y-2.5 text-xs text-[#94A3B8] leading-relaxed">
-              <div className="p-2.5 rounded-lg bg-[#151E4D] border border-[#202B61] space-y-1">
-                <span className="font-bold text-[#F8FAFC] block">
-                  • Solo Attendee Welcoming System ({soloPercent}% Solo):
-                </span>
-                <p>
-                  Over {soloPercent}% of shufflers attend meetups alone. Host table icebreakers completely eliminate social friction, converting 1st-time solos into weekly regulars.
-                </p>
-              </div>
-
-              <div className="p-2.5 rounded-lg bg-[#151E4D] border border-[#202B61] space-y-1">
-                <span className="font-bold text-[#F8FAFC] block">
-                  • High Community Repeat Retention ({repeatRetention}%):
-                </span>
-                <p>
-                  {returningCount} verified shufflers have attended multiple meetups. Our WhatsApp community and player persona badges create strong stickiness.
-                </p>
-              </div>
-
-              <div className="p-2.5 rounded-lg bg-[#151E4D] border border-[#202B61] space-y-1">
-                <span className="font-bold text-[#F8FAFC] block">
-                  • Game Category Leadership ({topGameCategory}):
-                </span>
-                <p>
-                  With {topCategoryPlays} meetup games, party games and quick deception titles (Coup, Flip 7, Just One) drive fast table rotations and maximum laughter.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Column 2: What's Not Working / Bottlenecks */}
-          <div className="p-4 rounded-xl bg-[#1A255C] border border-[#283677] space-y-3">
-            <div className="flex items-center gap-2 text-[#FF751F] font-heading font-bold text-sm">
-              <AlertTriangle className="w-4 h-4" />
-              <span>What's Not Working (Bottlenecks)</span>
-            </div>
-
-            <div className="space-y-2.5 text-xs text-[#94A3B8] leading-relaxed">
-              <div className="p-2.5 rounded-lg bg-[#151E4D] border border-[#202B61] space-y-1">
-                <span className="font-bold text-[#F8FAFC] block">
-                  • West Pune Travel Friction ({westPercent}% Unserved Demand):
-                </span>
-                <p>
-                  {westPercent}% of registered shufflers live in Baner, Wakad, or Hinjawadi, but 75% of events remain concentrated in KP/Kalyani Nagar, creating high travel reluctance.
-                </p>
-              </div>
-
-              <div className="p-2.5 rounded-lg bg-[#151E4D] border border-[#202B61] space-y-1">
-                <span className="font-bold text-[#F8FAFC] block">
-                  • Mid-Event Table Queuing at 4:45 PM:
-                </span>
-                <p>
-                  Late arrivals (45 mins past start) experience up to an 18-minute wait while ongoing rounds of Catan or Wingspan conclude before a seat opens.
-                </p>
-              </div>
-
-              <div className="p-2.5 rounded-lg bg-[#151E4D] border border-[#202B61] space-y-1">
-                <span className="font-bold text-[#F8FAFC] block">
-                  • Weekday Community Absence:
-                </span>
-                <p>
-                  100% of attendance is currently clustered on Sundays. Tech workers and students in Pune have expressed high appetite for midweek unwind game nights.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Column 3: New Strategic Ideas & Actions */}
-          <div className="p-4 rounded-xl bg-[#1A255C] border border-[#283677] space-y-3">
-            <div className="flex items-center gap-2 text-[#FFD230] font-heading font-bold text-sm">
-              <Lightbulb className="w-4 h-4" />
-              <span>New Strategic Ideas (Action Items)</span>
-            </div>
-
-            <div className="space-y-2.5 text-xs text-[#94A3B8] leading-relaxed">
-              <div className="p-2.5 rounded-lg bg-[#151E4D] border border-[#202B61] space-y-1">
-                <span className="font-bold text-[#F8FAFC] block">
-                  • Bi-Weekly "West Pune Shuffle" (Baner Hub):
-                </span>
-                <p>
-                  Alternate Sunday meetups between Koregaon Park (East) and Baner High Street (West). Forecasted to add +45 unique weekly players and ₹15,000+ incremental revenue.
-                </p>
-              </div>
-
-              <div className="p-2.5 rounded-lg bg-[#151E4D] border border-[#202B61] space-y-1">
-                <span className="font-bold text-[#F8FAFC] block">
-                  • Certified "Game Guru" Volunteer Program:
-                </span>
-                <p>
-                  Designate 4 volunteer table captains specifically for short 10-minute filler games (Flip 7, Taco Cat) to immediately seat walk-ins and eliminate table queuing.
-                </p>
-              </div>
-
-              <div className="p-2.5 rounded-lg bg-[#151E4D] border border-[#202B61] space-y-1">
-                <span className="font-bold text-[#F8FAFC] block">
-                  • Midweek "Board Games & Brews" (Thursdays 7 PM):
-                </span>
-                <p>
-                  Pilot a cozy 25-pax Thursday evening mixer at a central pub (FC Road Social or KP) tailored for post-work tech professionals.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Locality Distribution & Top Played Games */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Pune Locality Distribution */}
-        <div className="p-5 rounded-2xl bg-[#151E4D] border border-[#283677] shadow-xl space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-[#FF751F]" />
-              <h3 className="text-sm font-heading font-bold text-[#F8FAFC]">Pune Locality Distribution</h3>
-            </div>
-            <span className="text-xs text-[#94A3B8]">{participants.length} verified shufflers</span>
-          </div>
-
-          <div className="space-y-3">
-            {sortedAreas.map(([area, count]) => {
-              const pct = Math.round((count / (participants.length || 1)) * 100);
-              return (
-                <div key={area} className="space-y-1">
-                  <div className="flex justify-between text-xs">
-                    <span className="font-semibold text-[#F8FAFC]">{area}</span>
-                    <span className="text-[#94A3B8]">
-                      {count} shufflers ({pct}%)
+                <div className="p-4 sm:p-5 rounded-2xl bg-[#FDFCF4] border border-[#1B1D2A]/10 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-[#E85D1A]">
+                      <MapPin className="w-4 h-4" />
+                      <span className="text-xs font-heading font-bold">Locality Supply vs Demand</span>
+                    </div>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#FDE4CF] text-[#B8430D] border border-[#E85D1A]/25 font-bold">
+                      Dual-Hub Strategy
                     </span>
                   </div>
-                  <div className="w-full h-2 bg-[#10173E] rounded-full overflow-hidden border border-[#202B61]">
+
+                  <div>
+                    <div className="text-base font-heading font-bold text-[#1B1D2A]">
+                      Primary: {communityIntelligence.topEventArea?.area || 'Koregaon Park'}
+                    </div>
+                    <div className="text-xs text-[#E85D1A] font-semibold mt-0.5">
+                      Expansion Target: {westPercent >= eastPercent ? 'West Pune (Baner / Wakad)' : 'Baner & Balewadi / Kalyani Nagar'}
+                    </div>
+                  </div>
+
+                  <div className="text-xs text-[#4A4C5C] leading-relaxed pt-2.5 border-t border-[#1B1D2A]/8 space-y-1.5">
+                    <p>
+                      • <strong className="text-[#1B1D2A]">East Pune Balance:</strong> {eastPercent}% of shufflers live in East hubs vs {communityIntelligence.eastEventShare}% of scheduled events.
+                    </p>
+                    <p>
+                      • <strong className="text-[#1B1D2A]">West Pune Opportunity:</strong> {westPercent}% of members reside in West Pune vs {communityIntelligence.westEventShare}% of events.{' '}
+                      {communityIntelligence.bestWestEvent
+                        ? `Top West turnout: ${communityIntelligence.bestWestEvent.bestEventLabel}.`
+                        : 'Scheduling an alternating Baner/Aundh meetup unlocks unserved local demand.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-4 sm:p-5 rounded-2xl bg-[#FDFCF4] border border-[#1B1D2A]/10 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-[#226F53]">
+                      <Target className="w-4 h-4" />
+                      <span className="text-xs font-heading font-bold">Recommended Capacity</span>
+                    </div>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#E6F4EE] text-[#1B5E44] border border-[#226F53]/25 font-bold">
+                      Live Sizing
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className="text-base font-heading font-bold text-[#1B1D2A]">
+                      Optimal Batch: {communityIntelligence.recommendedCapacityMin}–{communityIntelligence.recommendedCapacityMax} Players
+                    </div>
+                    <div className="text-xs text-[#226F53] font-semibold mt-0.5">
+                      ~{communityIntelligence.recommendedTables} game tables · {communityIntelligence.recommendedHosts} hosts ({communityIntelligence.acceptedVolunteersCount} active / {communityIntelligence.pendingVolunteersCount} pending)
+                    </div>
+                  </div>
+
+                  <div className="text-xs text-[#4A4C5C] leading-relaxed pt-2.5 border-t border-[#1B1D2A]/8 space-y-1.5">
+                    <p>
+                      • <strong className="text-[#1B1D2A]">Avg Group &amp; Turnout:</strong> Events average <strong className="text-[#1B1D2A]">{communityIntelligence.avgBookedPerEvent}</strong> booked pax ({communityIntelligence.avgPaxPerBooking} pax/booking, {communityIntelligence.groupBookingsCount} group orders).
+                    </p>
+                    <p>
+                      • <strong className="text-[#1B1D2A]">Unit Revenue Projection:</strong> At ₹{communityIntelligence.avgTicketPrice} avg ticket, a full {Math.round((communityIntelligence.recommendedCapacityMin + communityIntelligence.recommendedCapacityMax) / 2)}-cap meetup yields <strong className="text-[#1B1D2A]">₹{communityIntelligence.projectedEventRevenue.toLocaleString()}</strong> gross.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Historical Meetup Performance Breakdown */}
+              <div className="pt-2">
+                <h4 className="text-xs font-heading font-bold text-[#1B1D2A] mb-3">
+                  Past Event Attendance &amp; Fill Rates
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {eventFillStats.map(({ event, paxBooked, capacity, fillRate }) => (
                     <div
-                      className="h-full bg-gradient-to-r from-[#FF751F] to-[#FFD230] rounded-full"
-                      style={{ width: `${pct}%` }}
+                      key={event.id}
+                      className="p-3.5 rounded-2xl bg-[#FDFCF4] border border-[#1B1D2A]/10 flex flex-col justify-between text-xs space-y-2.5"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-heading font-bold text-[#1B1D2A] truncate">
+                            #{event.number || event.id.replace('ev-', '')} {event.area}
+                          </span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                            fillRate >= 95
+                              ? 'bg-[#E6F4EE] text-[#1B5E44] border border-[#226F53]/25'
+                              : 'bg-[#FDE4CF] text-[#B8430D] border border-[#E85D1A]/25'
+                          }`}>
+                            {fillRate}% fill
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#4A4C5C] truncate mt-0.5">
+                          {event.venue}
+                        </div>
+                        <div className="text-[10px] text-[#8C8F9E] mt-0.5">
+                          {event.time}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between text-[11px] text-[#6B6E80]">
+                          <span>RSVP pax: <strong className="text-[#1B1D2A]">{paxBooked}</strong></span>
+                          <span>Cap: <strong className="text-[#1B1D2A]">{capacity}</strong></span>
+                        </div>
+                        <div className="w-full h-2 bg-[#EFE7D4] rounded-full overflow-hidden">
+                          <AnimatedBar
+                            percent={Math.min(100, fillRate)}
+                            className="h-full bg-[#226F53] rounded-full"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </SmoothAccordion>
+        </div>
+      </div>
+
+      {/* SECTION: TAB VISITS */}
+      <div className="p-5 sm:p-6 card-cushion space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h3 className="text-base font-heading font-bold text-[#1B1D2A] flex items-center gap-2">
+              <Eye className="w-4 h-4 text-[#E85D1A]" />
+              <span>Screen &amp; Tab Visits</span>
+            </h3>
+            <p className="text-xs text-[#6B6E80] mt-0.5">
+              Pageview counts across member and organizer screens
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1 bg-[#F7F1E3] p-1 rounded-full border border-[#1B1D2A]/10 text-xs">
+              {(
+                [
+                  { id: 'all', label: `All Tabs (${tabEntries.length})` },
+                  { id: 'participant', label: 'Participant Views' },
+                  { id: 'admin', label: 'Admin Operations' }
+                ] as const
+              ).map(item => {
+                const isActive = activeTabTelemetryFilter === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => setActiveTabTelemetryFilter(item.id)}
+                    className={`relative px-3 py-1.5 rounded-full font-semibold transition-colors cursor-pointer ${
+                      isActive ? 'text-[#FDFCF4]' : 'text-[#4A4C5C] hover:text-[#1B1D2A]'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="analytics-telemetry-pill"
+                        transition={SPRING_PLAYFUL}
+                        className="absolute inset-0 rounded-full bg-[#182A5C] shadow-[0_2px_0_#0C1740]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="relative z-10">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => toggleSection('tabTelemetry')}
+              title={collapsedSections.tabTelemetry ? 'Expand section' : 'Collapse section'}
+              className="p-1.5 rounded-full bg-[#F7F1E3] hover:bg-[#EFE7D4] border border-[#1B1D2A]/12 text-[#6B6E80] hover:text-[#1B1D2A] transition-colors"
+            >
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-150 ${
+                  collapsedSections.tabTelemetry ? '' : 'rotate-180'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+
+        <SmoothAccordion isOpen={!collapsedSections.tabTelemetry}>
+          <div key={activeTabTelemetryFilter} className="view-settle-enter space-y-2.5 tabular-nums">
+            {filteredTabEntries.map(([tabName, count], index) => {
+              const pct = Math.round((count / totalTabViews) * 100);
+              const isTop = index === 0;
+              return (
+                <div key={tabName} className="space-y-1.5 p-3 rounded-2xl bg-[#FDFCF4] border border-[#1B1D2A]/8 hover:border-[#1B1D2A]/18 transition-colors">
+                  <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-[10px] ${
+                        isTop
+                          ? 'bg-[#E85D1A] text-white'
+                          : 'bg-white text-[#6B6E80] border border-[#1B1D2A]/12'
+                      }`}>
+                        #{index + 1}
+                      </span>
+                      <span className="font-heading font-bold text-[#1B1D2A]">{tabName}</span>
+                      {isTop && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FDE4CF] text-[#B8430D] border border-[#E85D1A]/25">
+                          Top Visited
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-[#6B6E80]">
+                        <strong className="text-[#1B1D2A]">{count}</strong> visits
+                      </span>
+                      <span className="font-mono text-[11px] font-bold text-[#226F53] w-12 text-right">
+                        {pct}%
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="w-full h-2 bg-[#EFE7D4] rounded-full overflow-hidden">
+                    <AnimatedBar
+                      percent={Math.max(4, pct)}
+                      delay={Math.min(index * 0.03, 0.24)}
+                      className={`h-full rounded-full ${
+                        isTop ? 'bg-[#E85D1A]' : 'bg-[#182A5C]'
+                      }`}
                     />
                   </div>
                 </div>
               );
             })}
           </div>
+        </SmoothAccordion>
+      </div>
+
+      {/* SECTION: COMMUNITY SUMMARY */}
+      <div className="p-5 sm:p-6 card-cushion space-y-6">
+        <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-[#1B1D2A]/10">
+          <div>
+            <h3 className="text-base font-heading font-bold text-[#1B1D2A]">
+              Community Summary
+            </h3>
+            <p className="text-xs text-[#6B6E80] mt-0.5">
+              Overview of registrations, passport conquests, feedback scores, volunteer capacity, and game demand
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#E6F4EE] text-[#1B5E44] border border-[#226F53]/25 tabular-nums">
+              {participants.length} Profiles Analyzed
+            </span>
+            <button
+              type="button"
+              onClick={() => toggleSection('communitySummary')}
+              title={collapsedSections.communitySummary ? 'Expand section' : 'Collapse section'}
+              className="p-1.5 rounded-full bg-[#F7F1E3] hover:bg-[#EFE7D4] border border-[#1B1D2A]/12 text-[#6B6E80] hover:text-[#1B1D2A] transition-colors"
+            >
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-150 ${
+                  collapsedSections.communitySummary ? '' : 'rotate-180'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+
+        <SmoothAccordion isOpen={!collapsedSections.communitySummary}>
+          <div className="space-y-5 tabular-nums">
+            {/* Compact Live Cross-Signal Health Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10">
+                <span className="text-[11px] text-[#6B6E80] font-medium block">Passport Engagement</span>
+                <span className="text-sm font-heading font-extrabold text-[#945D06] block mt-0.5">
+                  {communityIntelligence.totalConqueredAcrossCommunity} games conquered
+                </span>
+                <span className="text-[11px] text-[#6B6E80] block mt-0.5">
+                  {communityIntelligence.passportAdoptersCount} members ({communityIntelligence.passportAdoptionRate}%)
+                </span>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10">
+                <span className="text-[11px] text-[#6B6E80] font-medium block">Member Satisfaction</span>
+                <span className="text-sm font-heading font-extrabold text-[#945D06] block mt-0.5">
+                  {communityIntelligence.feedbackCount > 0 ? `${communityIntelligence.avgOverallRating}/5.0 avg` : 'No reviews yet'}
+                </span>
+                <span className="text-[11px] text-[#6B6E80] block mt-0.5">
+                  {communityIntelligence.feedbackCount > 0
+                    ? `Host ${communityIntelligence.avgHostRating} · Game ${communityIntelligence.avgGameRating} · Venue ${communityIntelligence.avgVenueRating}`
+                    : 'Across event feedback'}
+                </span>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10">
+                <span className="text-[11px] text-[#6B6E80] font-medium block">Check-In &amp; Retention</span>
+                <span className="text-sm font-heading font-extrabold text-[#226F53] block mt-0.5">
+                  {communityIntelligence.checkInReliabilityRate}% check-in · {repeatRetention}% repeat
+                </span>
+                <span className="text-[11px] text-[#6B6E80] block mt-0.5">
+                  {communityIntelligence.cancellationRate}% cancellation ({soloPercent}% solo)
+                </span>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[#F7F1E3] border border-[#1B1D2A]/10">
+                <span className="text-[11px] text-[#6B6E80] font-medium block">Ops &amp; Traffic Leader</span>
+                <span className="text-sm font-heading font-extrabold text-[#E85D1A] truncate block mt-0.5">
+                  {mostVisitedTabName}
+                </span>
+                <span className="text-[11px] text-[#6B6E80] block mt-0.5">
+                  {mostVisitedTabShare}% views · {communityIntelligence.openReportsCount} open reports
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              {/* Column 1: What's Working */}
+              <div className="p-5 rounded-2xl bg-[#FDFCF4] border border-[#1B1D2A]/10 space-y-3">
+                <div className="flex items-center gap-2 text-[#226F53] font-heading font-bold text-sm">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>What&apos;s Working (Strengths)</span>
+                </div>
+
+                <div className="divide-y divide-[#1B1D2A]/8 text-xs text-[#4A4C5C] leading-relaxed">
+                  <div className="py-2.5 first:pt-0 space-y-1">
+                    <span className="font-bold text-[#1B1D2A] block">
+                      Solo-Friendly Onboarding &amp; Retention ({soloPercent}% Solo · {repeatRetention}% Repeat)
+                    </span>
+                    <p>
+                      {returningCount} returning regulars have attended multiple meetups while {soloPercent}% of active bookings are solo attendees, proving table icebreakers convert first-timers into loyal players.
+                    </p>
+                  </div>
+
+                  <div className="py-2.5 space-y-1">
+                    <span className="font-bold text-[#1B1D2A] block">
+                      Board Gaming Passport Momentum ({communityIntelligence.totalConqueredAcrossCommunity} Conquered)
+                    </span>
+                    <p>
+                      {communityIntelligence.passportAdoptionRate}% of participants actively track conquered games (led by{' '}
+                      {topConqueredParticipants[0]
+                        ? `${topConqueredParticipants[0].name} with ${topConqueredParticipants[0].totalConquered} titles`
+                        : `${communityIntelligence.topConqueredGenre} favorites`}), reinforcing repeat engagement between meetups.
+                    </p>
+                  </div>
+
+                  <div className="py-2.5 last:pb-0 space-y-1">
+                    <span className="font-bold text-[#1B1D2A] block">
+                      {communityIntelligence.feedbackCount > 0
+                        ? `Strong Event Ratings (${communityIntelligence.avgOverallRating}/5 across ${communityIntelligence.feedbackCount} reviews)`
+                        : `Category Demand Leadership (${topGameCategory})`}
+                    </span>
+                    <p>
+                      {communityIntelligence.feedbackCount > 0
+                        ? `Hosts score ${communityIntelligence.avgHostRating}/5 and games score ${communityIntelligence.avgGameRating}/5, while ${topGameCategory} drives ${topCategoryPlays} total table plays.`
+                        : `${topGameCategory} leads community table demand with ${topCategoryPlays} cumulative plays across ${sortedGames[0]?.name || 'featured titles'}.`}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Column 2: What's Not Working / Bottlenecks */}
+              <div className="p-5 rounded-2xl bg-[#FDFCF4] border border-[#1B1D2A]/10 space-y-3">
+                <div className="flex items-center gap-2 text-[#E85D1A] font-heading font-bold text-sm">
+                  <AlertTriangle className="w-4 h-4" />
+                  <span>Watchouts &amp; Bottlenecks</span>
+                </div>
+
+                <div className="divide-y divide-[#1B1D2A]/8 text-xs text-[#4A4C5C] leading-relaxed">
+                  <div className="py-2.5 first:pt-0 space-y-1">
+                    <span className="font-bold text-[#1B1D2A] block">
+                      Geographic Supply Imbalance ({westPercent}% West vs {communityIntelligence.westEventShare}% Events)
+                    </span>
+                    <p>
+                      {westPercent}% of members reside in West Pune hubs while {communityIntelligence.eastEventShare}% of events stay in East Pune, creating commute drop-off risk for Baner, Wakad &amp; Aundh regulars.
+                    </p>
+                  </div>
+
+                  <div className="py-2.5 space-y-1">
+                    <span className="font-bold text-[#1B1D2A] block">
+                      Library &amp; Table Utilization ({communityIntelligence.unplayedLibraryGamesCount} Untapped Titles)
+                    </span>
+                    <p>
+                      {communityIntelligence.unplayedLibraryGamesCount > 0
+                        ? `${communityIntelligence.unplayedLibraryGamesCount} active games in the library (${communityIntelligence.unplayedSampleNames.join(', ')}) have 0 logged plays, while ${communityIntelligence.weekendEventShare}% of meetups remain weekend-only.`
+                        : `${communityIntelligence.weekendEventShare}% of meetups are clustered on weekends with ${communityIntelligence.cancellationRate}% RSVP cancellation and ${communityIntelligence.noShowRegs} no-shows.`}
+                    </p>
+                  </div>
+
+                  <div className="py-2.5 last:pb-0 space-y-1">
+                    <span className="font-bold text-[#1B1D2A] block">
+                      Operations Queue ({communityIntelligence.pendingVolunteersCount} Volunteers · {communityIntelligence.openReportsCount} Reports)
+                    </span>
+                    <p>
+                      {communityIntelligence.pendingVolunteersCount > 0
+                        ? `${communityIntelligence.pendingVolunteersCount} volunteer application(s) are awaiting review, and ${communityIntelligence.openReportsCount} safety report(s) remain open.`
+                        : communityIntelligence.lowestFeedbackDimension
+                          ? `Lowest feedback score is ${communityIntelligence.lowestFeedbackDimension.label} (${communityIntelligence.lowestFeedbackDimension.score}/5); ${communityIntelligence.openReportsCount} safety report(s) need closure.`
+                          : `${communityIntelligence.monthlyActiveUserPct}% monthly app login coverage with ${communityIntelligence.openReportsCount} open safety report(s).`}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Column 3: New Strategic Ideas & Actions */}
+              <div className="p-5 rounded-2xl bg-[#FDFCF4] border border-[#1B1D2A]/10 space-y-3">
+                <div className="flex items-center gap-2 text-[#945D06] font-heading font-bold text-sm">
+                  <Lightbulb className="w-4 h-4" />
+                  <span>Suggested Actions</span>
+                </div>
+
+                <div className="divide-y divide-[#1B1D2A]/8 text-xs text-[#4A4C5C] leading-relaxed">
+                  <div className="py-2.5 first:pt-0 space-y-1">
+                    <span className="font-bold text-[#1B1D2A] block">
+                      Capture West Pune &amp; Midweek Demand
+                    </span>
+                    <p>
+                      Host an alternating West Pune batch ({westPercent}% member base) at ₹{communityIntelligence.avgTicketPrice} ticket pricing; hitting {communityIntelligence.recommendedCapacityMin}–{communityIntelligence.recommendedCapacityMax} players yields ~₹{communityIntelligence.projectedEventRevenue.toLocaleString()} per edition.
+                    </p>
+                  </div>
+
+                  <div className="py-2.5 space-y-1">
+                    <span className="font-bold text-[#1B1D2A] block">
+                      Curate Library from Passport Conquests
+                    </span>
+                    <p>
+                      {communityIntelligence.topOutsideGames.length > 0
+                        ? `Members frequently conquer ${communityIntelligence.topOutsideGames.map(g => `${g.name} (${g.count}x)`).join(', ')} outside Social Shuffle — prioritize adding them alongside spotlighting ${communityIntelligence.unplayedLibraryGamesCount} unplayed shelf games.`
+                        : `Feature ${communityIntelligence.unplayedSampleNames.join(', ') || 'underplayed library games'} at dedicated starter tables to raise overall library rotation beyond ${topCategoryPlays} plays.`}
+                    </p>
+                  </div>
+
+                  <div className="py-2.5 last:pb-0 space-y-1">
+                    <span className="font-bold text-[#1B1D2A] block">
+                      Scale Host Bench to {communityIntelligence.recommendedHosts}+ Facilitators
+                    </span>
+                    <p>
+                      {communityIntelligence.pendingVolunteersCount > 0
+                        ? `Review ${communityIntelligence.pendingVolunteersCount} pending volunteer application(s) to reinforce your ${communityIntelligence.acceptedVolunteersCount} active host(s) and staff ~${communityIntelligence.recommendedTables} tables smoothly.`
+                        : `Maintain ${communityIntelligence.recommendedHosts} table captains for ${communityIntelligence.recommendedTables} tables and target ${mostVisitedTabName} (${mostVisitedTabShare}% of traffic) for RSVP reminders.`}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </SmoothAccordion>
+      </div>
+
+      {/* Locality Distribution & Top Played Games */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Pune Locality Distribution */}
+        <div className="p-5 sm:p-6 card-cushion space-y-4">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#1B1D2A]/10">
+            <div className="flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-[#E85D1A]" />
+              <h3 className="text-base font-heading font-bold text-[#1B1D2A]">Pune Locality Distribution</h3>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-xs font-medium text-[#6B6E80] tabular-nums">{participants.length} verified shufflers</span>
+              <button
+                type="button"
+                onClick={() => toggleSection('localityDistribution')}
+                title={collapsedSections.localityDistribution ? 'Expand section' : 'Collapse section'}
+                className="p-1.5 rounded-full bg-[#F7F1E3] hover:bg-[#EFE7D4] border border-[#1B1D2A]/12 text-[#6B6E80] hover:text-[#1B1D2A] transition-colors"
+              >
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-150 ${
+                    collapsedSections.localityDistribution ? '' : 'rotate-180'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+
+          <SmoothAccordion isOpen={!collapsedSections.localityDistribution}>
+            <div className="view-settle-enter space-y-3.5 tabular-nums">
+              {sortedAreas.map(([area, count], idx) => {
+                const pct = Math.round((count / (participants.length || 1)) * 100);
+                return (
+                  <div key={area} className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <span className="font-bold text-[#1B1D2A]">{area}</span>
+                      <span className="text-[#6B6E80] font-medium">
+                        {count} shufflers ({pct}%)
+                      </span>
+                    </div>
+                    <div className="w-full h-2.5 bg-[#EFE7D4] rounded-full overflow-hidden">
+                      <AnimatedBar
+                        percent={pct}
+                        delay={Math.min(idx * 0.04, 0.28)}
+                        className="h-full bg-[#E85D1A] rounded-full"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </SmoothAccordion>
         </div>
 
         {/* Most Played Games at Meetups */}
-        <div className="p-5 rounded-2xl bg-[#151E4D] border border-[#283677] shadow-xl space-y-4">
-          <div className="flex items-center justify-between">
+        <div className="p-5 sm:p-6 card-cushion space-y-4">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#1B1D2A]/10">
             <div className="flex items-center gap-2">
-              <Dices className="w-4 h-4 text-[#4AB4A4]" />
-              <h3 className="text-sm font-heading font-bold text-[#F8FAFC]">Most Popular Games at Meetups</h3>
+              <Dices className="w-4 h-4 text-[#226F53]" />
+              <h3 className="text-base font-heading font-bold text-[#1B1D2A]">Most Popular Games at Meetups</h3>
             </div>
-            <span className="text-xs text-[#94A3B8]">{totalGamesPlayed} game tables tagged</span>
-          </div>
-
-          <div className="space-y-2.5">
-            {sortedGames.map((g, index) => (
-              <div
-                key={g.id}
-                className="p-3 rounded-xl bg-[#1A255C] border border-[#283677] flex items-center justify-between text-xs hover:border-[#4AB4A4]/40 transition-colors"
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-xs font-medium text-[#6B6E80] tabular-nums">{totalGamesPlayed} game tables tagged</span>
+              <button
+                type="button"
+                onClick={() => toggleSection('popularGames')}
+                title={collapsedSections.popularGames ? 'Expand section' : 'Collapse section'}
+                className="p-1.5 rounded-full bg-[#F7F1E3] hover:bg-[#EFE7D4] border border-[#1B1D2A]/12 text-[#6B6E80] hover:text-[#1B1D2A] transition-colors"
               >
-                <div className="flex items-center gap-3">
-                  <span className="w-5 h-5 rounded-md bg-[#151E4D] border border-[#283677] text-[#FF751F] font-bold flex items-center justify-center text-[10px]">
-                    #{index + 1}
-                  </span>
-                  <div>
-                    <h5 className="font-heading font-bold text-[#F8FAFC]">{g.name}</h5>
-                    <span className="text-[10px] text-[#94A3B8]">{g.category}</span>
-                  </div>
-                </div>
-
-                <div className="text-right">
-                  <span className="font-heading font-bold text-[#4AB4A4] text-sm">{g.count}</span>
-                  <span className="text-[10px] text-[#64748B] block">times played</span>
-                </div>
-              </div>
-            ))}
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-150 ${
+                    collapsedSections.popularGames ? '' : 'rotate-180'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
+
+          <SmoothAccordion isOpen={!collapsedSections.popularGames}>
+            <div className="space-y-2.5 tabular-nums">
+              {sortedGames.map((g, index) => (
+                <motion.div
+                  key={g.id}
+                  initial={{ opacity: 0, x: -8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  whileHover={{ x: 3 }}
+                  transition={{ duration: 0.2, delay: Math.min(index * 0.03, 0.2), ease: EASE_SETTLE }}
+                  className="p-3 rounded-2xl bg-[#FDFCF4] hover:bg-[#F7F1E3] border border-[#1B1D2A]/8 flex items-center justify-between text-xs transition-colors"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className={`w-6 h-6 rounded-full font-bold flex items-center justify-center text-[10px] shrink-0 ${
+                      index < 3
+                        ? 'bg-[#182A5C] text-[#F8D987]'
+                        : 'bg-white text-[#6B6E80] border border-[#1B1D2A]/12'
+                    }`}>
+                      #{index + 1}
+                    </span>
+                    <div>
+                      <h5 className="font-heading font-bold text-[#1B1D2A]">{g.name}</h5>
+                      <span className="text-[11px] text-[#6B6E80]">{g.category}</span>
+                    </div>
+                  </div>
+
+                  <div className="text-right">
+                    <span className="font-heading font-extrabold text-[#226F53] text-sm">{g.count}</span>
+                    <span className="text-[10px] text-[#6B6E80] block">times played</span>
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          </SmoothAccordion>
         </div>
       </div>
     </div>
