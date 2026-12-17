@@ -196,11 +196,18 @@ export const Header: React.FC<HeaderProps> = ({
   const localReadSet = React.useMemo(() => new Set(localReadIds), [localReadIds]);
   const localDismissedSet = React.useMemo(() => new Set(localDismissedIds), [localDismissedIds]);
 
-  // Filter notifications strictly by role:
+  const isSharedParticipantBroadcast = (n: NotificationItem): boolean =>
+    n.userId === 'role:participant' ||
+    n.type === 'announcement' ||
+    n.type === 'library' ||
+    (n.type === 'event' && !n.recipientEmail && !n.registrationId);
+
+  // Filter notifications strictly by role and exclude any notification already opened/read or dismissed:
   // - Admins see: safety reports, participant feedback, 25/50/90/100% event seat milestones, and admin system alerts
   // - Participants see: new published events, new games added to library, special announcements, and their own registrations
   const userPulseNotifications = notifications.filter(n => {
-    if (localDismissedSet.has(n.id)) return false;
+    if (localDismissedSet.has(n.id) || localReadSet.has(n.id)) return false;
+    if (!isSharedParticipantBroadcast(n) && n.read) return false;
 
     // 1. Suppress Session Expired & OTP rows
     const idLower = n.id.toLowerCase();
@@ -282,7 +289,8 @@ export const Header: React.FC<HeaderProps> = ({
     return true;
   });
 
-  const isNotifRead = (n: NotificationItem) => n.read || localReadSet.has(n.id);
+  const isNotifRead = (n: NotificationItem) =>
+    localReadSet.has(n.id) || localDismissedSet.has(n.id) || (!isSharedParticipantBroadcast(n) && n.read);
   const unreadCount = userPulseNotifications.filter(n => !isNotifRead(n)).length;
   const bellBadgeCount = userPulseNotifications.filter(n => !isNotifRead(n) && !seenBellSet.has(n.id)).length;
 
@@ -297,26 +305,47 @@ export const Header: React.FC<HeaderProps> = ({
     });
   };
 
-  const handleMarkSingleRead = (n: NotificationItem) => {
-    markLocalRead([n.id]);
-    markNotificationRead(n.id);
-  };
-
-  const handleMarkAllVisibleRead = () => {
-    markLocalRead(userPulseNotifications.map(n => n.id));
-    markAllNotificationsRead();
-  };
-
-  const handleDismissSingle = (n: NotificationItem) => {
+  const markLocalDismissed = (ids: string[]) => {
+    if (ids.length === 0) return;
     setLocalDismissedIds(prev => {
-      const merged = Array.from(new Set([...prev, n.id])).slice(-300);
+      const merged = Array.from(new Set([...prev, ...ids])).slice(-300);
       try {
         localStorage.setItem(localDismissedStorageKey, JSON.stringify(merged));
       } catch {}
       return merged;
     });
+  };
+
+  const handleOpenOrReadSingle = (n: NotificationItem) => {
+    markLocalRead([n.id]);
+    markLocalDismissed([n.id]);
+    // Keep shared participant broadcasts intact in global state/backend for other users & admin history
+    if (isAdminUser || !isSharedParticipantBroadcast(n)) {
+      markNotificationRead(n.id);
+      dismissNotification(n.id);
+    }
+  };
+
+  const handleMarkAllVisibleRead = () => {
+    const visible = [...userPulseNotifications];
+    const ids = visible.map(n => n.id);
+    markLocalRead(ids);
+    markLocalDismissed(ids);
+    if (isAdminUser) {
+      markAllNotificationsRead();
+    }
+    visible.forEach(n => {
+      if (isAdminUser || !isSharedParticipantBroadcast(n)) {
+        markNotificationRead(n.id);
+        dismissNotification(n.id);
+      }
+    });
+  };
+
+  const handleDismissSingle = (n: NotificationItem) => {
+    markLocalDismissed([n.id]);
     // Shared participant broadcasts stay intact in state for other roles; dismiss on backend safely
-    if (isAdminUser || n.userId !== 'role:participant') {
+    if (isAdminUser || !isSharedParticipantBroadcast(n)) {
       dismissNotification(n.id);
     }
   };
@@ -424,75 +453,83 @@ export const Header: React.FC<HeaderProps> = ({
                       {userPulseNotifications.length === 0 ? (
                         <div className="p-6 text-center text-xs text-[#4A4C5C]">
                           {isAdminUser
-                            ? 'No admin alerts yet.'
-                            : 'No notifications yet.'}
+                            ? 'All caught up — no unread admin alerts.'
+                            : 'All caught up — no unread notifications.'}
                         </div>
                       ) : (
-                        userPulseNotifications.map(n => {
-                          const read = isNotifRead(n);
-                          return (
-                            <div
-                              key={n.id}
-                              onClick={() => {
-                                handleMarkSingleRead(n);
-                                if (onSelectNotification) {
-                                  onSelectNotification(n);
-                                  setShowNotifMenu(false);
-                                }
-                              }}
-                              className={`py-2.5 px-2 text-left transition-colors cursor-pointer relative group rounded-xl hover:bg-[#F7F1E3]/70 ${
-                                read ? 'text-[#4A4C5C]' : 'text-[#1B1D2A]'
-                              }`}
-                              title="Click to open and mark as read"
-                            >
-                              <div className="flex items-start gap-2.5">
-                                {renderNotificationIcon(n)}
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-start justify-between gap-2">
-                                    <h4 className="text-xs font-bold flex items-center gap-1.5 font-heading leading-snug">
-                                      {!read && (
-                                        <span className="w-1.5 h-1.5 rounded-full bg-[#E85D1A] shrink-0" aria-hidden="true" />
-                                      )}
-                                      <span>{n.title}</span>
-                                    </h4>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      <span className="text-[10px] text-[#6B6E80] whitespace-nowrap">
-                                        {formatNotifTimestamp(n.timestamp)}
-                                      </span>
+                        <AnimatePresence initial={false}>
+                          {userPulseNotifications.map(n => {
+                            const read = isNotifRead(n);
+                            return (
+                              <motion.div
+                                key={n.id}
+                                layout
+                                initial={{ opacity: 0, y: -4 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, x: 18, height: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
+                                transition={{ duration: 0.18, ease: EASE_SETTLE }}
+                                onClick={() => {
+                                  handleOpenOrReadSingle(n);
+                                  if (onSelectNotification) {
+                                    onSelectNotification(n);
+                                    setShowNotifMenu(false);
+                                  }
+                                }}
+                                className={`py-2.5 px-2 text-left transition-colors cursor-pointer relative group rounded-xl hover:bg-[#F7F1E3]/70 ${
+                                  read ? 'text-[#4A4C5C]' : 'text-[#1B1D2A]'
+                                }`}
+                                title="Click to open and clear"
+                              >
+                                <div className="flex items-start gap-2.5">
+                                  {renderNotificationIcon(n)}
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-start justify-between gap-2">
+                                      <h4 className="text-xs font-bold flex items-center gap-1.5 font-heading leading-snug">
+                                        {!read && (
+                                          <span className="w-1.5 h-1.5 rounded-full bg-[#E85D1A] shrink-0" aria-hidden="true" />
+                                        )}
+                                        <span>{n.title}</span>
+                                      </h4>
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <span className="text-[10px] text-[#6B6E80] whitespace-nowrap">
+                                          {formatNotifTimestamp(n.timestamp)}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={e => {
+                                            e.stopPropagation();
+                                            handleDismissSingle(n);
+                                          }}
+                                          className="p-0.5 rounded text-[#6B6E80] hover:text-[#D61E26] transition-colors cursor-pointer"
+                                          title="Dismiss"
+                                          aria-label="Dismiss notification"
+                                        >
+                                          <X className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                    <p className="text-[11px] text-[#4A4C5C] mt-1 leading-relaxed">{n.message}</p>
+                                    {n.emailHtml && (
                                       <button
                                         type="button"
                                         onClick={e => {
                                           e.stopPropagation();
-                                          handleDismissSingle(n);
+                                          handleOpenOrReadSingle(n);
+                                          setShowNotifMenu(false);
+                                          setViewingEmailNotif(n);
                                         }}
-                                        className="p-0.5 rounded text-[#6B6E80] hover:text-[#D61E26] transition-colors cursor-pointer"
-                                        title="Dismiss"
-                                        aria-label="Dismiss notification"
+                                        className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-bold text-[#226F53] hover:underline cursor-pointer"
                                       >
-                                        <X className="w-3.5 h-3.5" />
+                                        <Mail className="w-3 h-3 shrink-0" />
+                                        <span>View pass / email</span>
                                       </button>
-                                    </div>
+                                    )}
                                   </div>
-                                  <p className="text-[11px] text-[#4A4C5C] mt-1 leading-relaxed">{n.message}</p>
-                                  {n.emailHtml && (
-                                    <button
-                                      type="button"
-                                      onClick={e => {
-                                        e.stopPropagation();
-                                        handleMarkSingleRead(n);
-                                        setViewingEmailNotif(n);
-                                      }}
-                                      className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-bold text-[#226F53] hover:underline cursor-pointer"
-                                    >
-                                      <Mail className="w-3 h-3 shrink-0" />
-                                      <span>View pass / email</span>
-                                    </button>
-                                  )}
                                 </div>
-                              </div>
-                            </div>
-                          );
-                        })
+                              </motion.div>
+                            );
+                          })}
+                        </AnimatePresence>
                       )}
                     </div>
 

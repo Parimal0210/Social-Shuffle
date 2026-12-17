@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Calendar,
   MapPin,
@@ -29,7 +29,6 @@ import { openGoogleCalendar, downloadIcsFile } from '../../utils/calendarUtils';
 import { getEventGoogleMapsUrl, openEventGoogleMaps } from '../../utils/googleMapsUtils';
 import { GuestRegistrationPromptModal } from '../auth/GuestRegistrationPromptModal';
 import { LogAttendedGamesModal } from './LogAttendedGamesModal';
-import confetti from 'canvas-confetti';
 import {
   createRazorpayOrder,
   openNativeRazorpayCheckout,
@@ -39,12 +38,14 @@ import { motion } from 'motion/react';
 import { downloadRegistrationPdf } from '../../utils/pdfPassGenerator';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import {
+  EASE_SETTLE,
   SPRING_PLAYFUL,
   DirectionalTabPanel,
   StaggerContainer,
   StaggerItem,
   AnimatedBar
 } from '../common/MotionPrimitives';
+import { RsvpCheckmarkPop, fireRsvpConfetti } from '../common/RsvpCelebration';
 
 interface ParticipantEventsProps {
   preselectedEventId?: string;
@@ -95,6 +96,40 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
   const [regFeedback, setRegFeedback] = useState<{ message: string; success: boolean } | null>(null);
   // Track recently registered event for smooth RSVP button transition animation
   const [recentlyRegisteredEventId, setRecentlyRegisteredEventId] = useState<string | null>(null);
+  const [isFreshRsvpCelebration, setIsFreshRsvpCelebration] = useState<boolean>(false);
+  const [celebrationBurstKey, setCelebrationBurstKey] = useState<number>(0);
+  const celebrationCleanupsRef = useRef<Array<() => void>>([]);
+
+  useEffect(() => {
+    return () => {
+      celebrationCleanupsRef.current.forEach(fn => fn());
+      celebrationCleanupsRef.current = [];
+    };
+  }, []);
+
+  const triggerRsvpCelebration = (targetEventId: string, registration?: Registration) => {
+    setCelebrationBurstKey(prev => prev + 1);
+    setRecentlyRegisteredEventId(targetEventId);
+
+    const stopMainConfetti = fireRsvpConfetti('full');
+    celebrationCleanupsRef.current.push(stopMainConfetti);
+
+    const clearBadgeTimer = window.setTimeout(() => {
+      setRecentlyRegisteredEventId(prev => (prev === targetEventId ? null : prev));
+    }, 6000);
+    celebrationCleanupsRef.current.push(() => window.clearTimeout(clearBadgeTimer));
+
+    if (registration) {
+      const openModalTimer = window.setTimeout(() => {
+        setActiveTicketReg(registration);
+        setIsFreshRsvpCelebration(true);
+        setShowTicketModal(true);
+        const stopAccentConfetti = fireRsvpConfetti('accent');
+        celebrationCleanupsRef.current.push(stopAccentConfetti);
+      }, 1150);
+      celebrationCleanupsRef.current.push(() => window.clearTimeout(openModalTimer));
+    }
+  };
 
   const samplePuneNames = ['Tanvi Joshi', 'Rahul Kulkarni', 'Aditi Patil', 'Rohan Shinde', 'Sneha Deshpande', 'Siddharth More'];
 
@@ -267,30 +302,7 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
       const targetEventId = registeringEvent.id;
       setActiveSubTab('upcoming');
       setSelectedEvent(null);
-      setRecentlyRegisteredEventId(targetEventId);
-
-      try {
-        confetti({
-          particleCount: 85,
-          spread: 70,
-          origin: { y: 0.6 },
-          colors: ['#FF751F', '#4AB4A4', '#FFD230', '#9440DD']
-        });
-      } catch (err) {
-        console.error(err);
-      }
-
-      setTimeout(() => {
-        setRecentlyRegisteredEventId(null);
-      }, 6000);
-
-      if (result.success && result.registration) {
-        const reg = result.registration;
-        setTimeout(() => {
-          setActiveTicketReg(reg);
-          setShowTicketModal(true);
-        }, 1400);
-      }
+      triggerRsvpCelebration(targetEventId, result.success ? result.registration : undefined);
       return;
     }
 
@@ -413,34 +425,8 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
         // Keep activeSubTab on 'upcoming' so user sees the RSVP button smoothly transition right on the card
         setActiveSubTab('upcoming');
 
-        // Trigger smooth transition animation state on the RSVP button
-        setRecentlyRegisteredEventId(targetEventId);
-
-        // Fire celebratory confetti in Social Shuffle colors
-        try {
-          confetti({
-            particleCount: 85,
-            spread: 70,
-            origin: { y: 0.6 },
-            colors: ['#FF751F', '#4AB4A4', '#FFD230', '#9440DD']
-          });
-        } catch (err) {
-          console.error(err);
-        }
-
-        // Auto-clear transition state after celebration
-        setTimeout(() => {
-          setRecentlyRegisteredEventId(null);
-        }, 6000);
-
-        // Open digital ticket pass after the user has watched the smooth RSVP button animation
-        if (result.success && result.registration) {
-          const reg = result.registration;
-          setTimeout(() => {
-            setActiveTicketReg(reg);
-            setShowTicketModal(true);
-          }, 1400);
-        }
+        // Trigger smooth checkmark pop & multi-stage celebratory confetti
+        triggerRsvpCelebration(targetEventId, result.success ? result.registration : undefined);
       }, 700);
     }, 1000);
   };
@@ -460,8 +446,8 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
       {/* Payment Success Alert on Event Page */}
       {paymentSuccessAlert && (
         <div className="view-settle-enter p-4 sm:p-5 rounded-[20px] bg-[#E6F4EE] border border-[#226F53]/30 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <CheckCircle2 className="w-5 h-5 text-[#226F53] shrink-0" />
+          <div className="flex items-center gap-3.5">
+            <RsvpCheckmarkPop key={`alert-pop-${paymentSuccessAlert.paymentId}`} size="md" animate={true} />
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-heading font-bold text-sm text-[#1B1D2A]">Payment Confirmed via Razorpay</span>
@@ -651,6 +637,7 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
                             );
                             if (existingReg) {
                               setActiveTicketReg(existingReg);
+                              setIsFreshRsvpCelebration(false);
                               setShowTicketModal(true);
                             }
                           } else {
@@ -670,7 +657,14 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
                         title={isRegistered ? 'View your digital QR pass' : 'RSVP for this meetup'}
                       >
                         <span className="inline-flex items-center justify-center">
-                          {isRegistered ? (
+                          {recentlyRegisteredEventId === event.id ? (
+                            <RsvpCheckmarkPop
+                              key={`card-pop-${event.id}-${celebrationBurstKey}`}
+                              size="xs"
+                              tone="on-green"
+                              animate={true}
+                            />
+                          ) : isRegistered ? (
                             <CheckCircle2 className="w-4 h-4" />
                           ) : (
                             <Ticket className="w-3.5 h-3.5 opacity-90" />
@@ -829,6 +823,7 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
                     <button
                       onClick={() => {
                         setActiveTicketReg(reg);
+                        setIsFreshRsvpCelebration(false);
                         setShowTicketModal(true);
                       }}
                       className="btn-tactile-navy px-4 py-2 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -1334,15 +1329,21 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
                     </div>
                   )}
 
-                  {/* Status processing message when authorizing */}
+                  {/* Status processing message when authorizing or confirmed */}
                   {paymentProcessing && (
                     <div className="p-3.5 rounded-2xl bg-[#E6F4EE] border border-[#226F53]/30 flex items-center gap-3 text-xs text-[#1B5E44]">
-                      <Loader2 className="w-5 h-5 animate-spin text-[#226F53] shrink-0" />
+                      {paymentStep === 'success' ? (
+                        <RsvpCheckmarkPop key={`rzp-success-${razorpayGatewayModal.orderId}`} size="sm" animate={true} />
+                      ) : (
+                        <Loader2 className="w-5 h-5 animate-spin text-[#226F53] shrink-0" />
+                      )}
                       <div>
                         <span className="font-bold block text-[#1B1D2A] text-xs">
-                          {paymentStep === 'authorizing' ? 'Verifying payment with Razorpay gateway...' : 'Payment Confirmed. Finalizing meetup registration...'}
+                          {paymentStep === 'authorizing' ? 'Verifying payment with Razorpay gateway...' : 'Payment Confirmed! Reserving your seat...'}
                         </span>
-                        <span className="text-[10px] text-[#2B5947]">Secured 256-bit bank handshake in progress</span>
+                        <span className="text-[10px] text-[#2B5947]">
+                          {paymentStep === 'success' ? 'Preparing your QR check-in pass' : 'Secured 256-bit bank handshake in progress'}
+                        </span>
                       </div>
                     </div>
                   )}
@@ -1509,6 +1510,7 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
                         onClick={() => {
                           setSelectedEvent(null);
                           setActiveTicketReg(eventRegistration);
+                          setIsFreshRsvpCelebration(false);
                           setShowTicketModal(true);
                         }}
                         className="px-3 py-1 rounded-full bg-white hover:bg-[#F7F1E3] text-[#1B5E44] border border-[#226F53]/25 font-bold text-[11px] shrink-0 cursor-pointer"
@@ -1543,6 +1545,7 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
                           if (eventRegistration) {
                             setSelectedEvent(null);
                             setActiveTicketReg(eventRegistration);
+                            setIsFreshRsvpCelebration(false);
                             setShowTicketModal(true);
                           }
                         }}
@@ -1552,7 +1555,16 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
                             : 'rounded-full bg-[#E6F4EE] hover:bg-[#D5ECE1] text-[#1B5E44] border border-[#226F53]/30 transition-colors'
                         }`}
                       >
-                        <CheckCircle2 className="w-4 h-4" />
+                        {recentlyRegisteredEventId === selectedEvent.id ? (
+                          <RsvpCheckmarkPop
+                            key={`modal-btn-pop-${selectedEvent.id}-${celebrationBurstKey}`}
+                            size="xs"
+                            tone="on-green"
+                            animate={true}
+                          />
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4" />
+                        )}
                         <span>{recentlyRegisteredEventId === selectedEvent.id ? 'RSVP Confirmed' : 'Registered · View Pass'}</span>
                       </button>
                     ) : selectedEvent.status === 'upcoming' ? (
@@ -1610,13 +1622,27 @@ export const ParticipantEvents: React.FC<ParticipantEventsProps> = ({ preselecte
               </div>
 
               {/* Confirmation Header */}
-              <div className="text-center space-y-1 pt-2">
-                <span className="text-xs font-bold text-[#226F53] block">
-                  Booking Confirmed
-                </span>
-                <h3 className="text-2xl font-heading font-extrabold text-[#1B1D2A] tracking-tight">
-                  You&apos;re In, {activeTicketReg.participantName}
-                </h3>
+              <div className="text-center flex flex-col items-center pt-2 space-y-3">
+                <div className="py-1">
+                  <RsvpCheckmarkPop
+                    key={`ticket-hero-pop-${activeTicketReg.id}-${isFreshRsvpCelebration ? celebrationBurstKey : 'settled'}`}
+                    size="lg"
+                    animate={isFreshRsvpCelebration}
+                  />
+                </div>
+                <motion.div
+                  initial={isFreshRsvpCelebration ? { opacity: 0, y: 8 } : false}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.34, delay: isFreshRsvpCelebration ? 0.18 : 0, ease: EASE_SETTLE }}
+                  className="space-y-1"
+                >
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#226F53] block">
+                    {isFreshRsvpCelebration ? 'Seat Confirmed' : 'Booking Confirmed'}
+                  </span>
+                  <h3 className="text-2xl font-heading font-extrabold text-[#1B1D2A] tracking-tight">
+                    You&apos;re In, {activeTicketReg.participantName}
+                  </h3>
+                </motion.div>
               </div>
 
               {!isTicketModalCollapsed && (

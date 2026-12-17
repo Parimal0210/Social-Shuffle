@@ -431,23 +431,27 @@ async function startServer() {
     }
   });
 
-  const rawTarget = process.env.JAVA_BACKEND_URL || '';
+  const DEFAULT_REMOTE_BACKEND_ORIGIN = 'https://social-shuffle-backend.onrender.com';
+  const rawTarget = (process.env.JAVA_BACKEND_URL || '').trim();
   const configuredOrigin = rawTarget
     ? rawTarget.replace(/\/api\/?$/i, '').replace(/\/+$/, '')
     : '';
   const isLocalConfigured =
-    !configuredOrigin ||
-    configuredOrigin.includes('127.0.0.1') ||
-    configuredOrigin.includes('localhost');
+    Boolean(configuredOrigin) &&
+    (configuredOrigin.includes('127.0.0.1') || configuredOrigin.includes('localhost'));
+  const remoteOrigin =
+    configuredOrigin && !isLocalConfigured
+      ? configuredOrigin
+      : DEFAULT_REMOTE_BACKEND_ORIGIN;
   const isPreviewNginxOn8080 =
     process.env.NGINX_PORT === '8080' || process.env.PORT === '8080';
 
-  // Keep remote backend (e.g. Render free tier) warm while this server is active
-  if (configuredOrigin && !isLocalConfigured) {
+  // Keep remote backend (Render) warm while this server is active
+  if (remoteOrigin) {
     const pingRemoteBackend = () => {
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), 30000);
-      fetch(`${configuredOrigin}/api/system/ping`, {
+      fetch(`${remoteOrigin}/api/system/ping`, {
         method: 'GET',
         headers: { Accept: 'application/json' },
         signal: ctrl.signal
@@ -466,7 +470,7 @@ async function startServer() {
         success: false,
         error: 'Java Spring Boot STS backend is not running on target port.',
         message: 'Proxy loop detected on port 8080 (occupied by preview proxy). Run Java STS backend on port 8081 or set JAVA_BACKEND_URL.',
-        target: configuredOrigin || 'http://127.0.0.1:8080'
+        target: configuredOrigin || remoteOrigin
       });
     }
 
@@ -481,15 +485,16 @@ async function startServer() {
       }
     };
 
-    if (configuredOrigin && !isLocalConfigured) {
-      addCandidate(configuredOrigin);
-    }
-    addCandidate('http://127.0.0.1:8081');
     if (configuredOrigin && isLocalConfigured) {
+      // Explicit local Java STS target configured: try local first, then fall back to Render
       addCandidate(configuredOrigin);
-    }
-    if (isLocalConfigured) {
+      addCandidate('http://127.0.0.1:8081');
       addCandidate('http://127.0.0.1:8080');
+      addCandidate(remoteOrigin);
+    } else {
+      // Cloud/preview default: route directly to live Render Java Spring Boot backend, with local fallback
+      addCandidate(remoteOrigin);
+      addCandidate('http://127.0.0.1:8081');
     }
 
     const forwardHeaders: Record<string, string> = {
@@ -568,13 +573,14 @@ async function startServer() {
     }
 
     const isTimeout = lastError?.name === 'AbortError';
+    const effectiveTarget = configuredOrigin || remoteOrigin;
     return res.status(500).json({
       success: false,
       error: isTimeout ? 'Java backend request timed out.' : 'Java Spring Boot STS backend is offline or unreachable.',
       message: isTimeout
         ? 'Java backend took too long to respond. Please try again.'
-        : `Java STS backend is not running or unreachable (${configuredOrigin || '127.0.0.1:8081'}). Start SocialShuffleApplication or configure JAVA_BACKEND_URL.`,
-      target: configuredOrigin || 'http://127.0.0.1:8081'
+        : `Java STS backend is currently unreachable (${effectiveTarget}). Please try again in a moment.`,
+      target: effectiveTarget
     });
   });
 
@@ -606,7 +612,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[Frontend Proxy] Listening on http://0.0.0.0:${PORT} -> Java STS API at ${configuredOrigin || 'http://127.0.0.1:8081'}/api`);
+    console.log(`[Frontend Proxy] Listening on http://0.0.0.0:${PORT} -> Java STS API at ${configuredOrigin || remoteOrigin}/api`);
   });
 }
 

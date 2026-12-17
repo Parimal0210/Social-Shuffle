@@ -123,11 +123,100 @@ export const AdminEvents: React.FC<AdminEventsProps> = ({
     setAssignVolunteerEvent(null);
   };
 
+  const getNextEventNumber = (eventList: ShuffleEvent[]): number => {
+    const maxNum = eventList.reduce((max, ev) => {
+      const numeric = Number(ev.number);
+      const validNum = Number.isFinite(numeric) && numeric > 0 ? numeric : 0;
+      const titleMatch = ev.title?.match(/#\s*(\d+)/);
+      const titleNum = titleMatch ? parseInt(titleMatch[1], 10) : 0;
+      return Math.max(max, validNum, Number.isFinite(titleNum) ? titleNum : 0);
+    }, 0);
+    return maxNum + 1;
+  };
+
+  const getDefaultUpcomingSundayDate = (): string => {
+    const now = new Date();
+    const daysUntilSunday = (7 - now.getDay()) % 7;
+    const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysUntilSunday);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}`;
+  };
+
+  const format24hTo12h = (hhmm: string): string => {
+    if (!hhmm || !hhmm.includes(':')) return '';
+    const [hStr, mStr] = hhmm.split(':');
+    const h = parseInt(hStr, 10);
+    const m = parseInt(mStr, 10);
+    if (Number.isNaN(h) || Number.isNaN(m)) return '';
+    const meridiem = h >= 12 ? 'PM' : 'AM';
+    const hour12 = h % 12 === 0 ? 12 : h % 12;
+    return `${hour12}:${String(m).padStart(2, '0')} ${meridiem}`;
+  };
+
+  const parseTimeRangeTo24h = (timeStr?: string): { startTime: string; endTime: string } => {
+    const fallback = { startTime: '16:00', endTime: '19:00' };
+    if (!timeStr) return fallback;
+    const clean = timeStr.replace(/–|—/g, '-');
+    const parts = clean.split('-');
+    const parsePart = (raw: string): string | null => {
+      const m12 = raw.match(/(\d{1,2})(?::(\d{2}))?\s*(AM|PM)/i);
+      if (m12) {
+        let h = parseInt(m12[1], 10);
+        const min = m12[2] ? parseInt(m12[2], 10) : 0;
+        const mer = m12[3].toUpperCase();
+        if (mer === 'PM' && h < 12) h += 12;
+        if (mer === 'AM' && h === 12) h = 0;
+        return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+      }
+      const m24 = raw.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+      if (m24) {
+        return `${String(parseInt(m24[1], 10)).padStart(2, '0')}:${m24[2]}`;
+      }
+      return null;
+    };
+    const parsedStart = parsePart(parts[0] || '');
+    const parsedEnd = parts.length >= 2 ? parsePart(parts[1] || '') : null;
+    return {
+      startTime: parsedStart || fallback.startTime,
+      endTime: parsedEnd || fallback.endTime
+    };
+  };
+
+  const buildFormattedEventTime = (isoDate: string, startHHMM: string, endHHMM: string): string => {
+    let weekday = '';
+    if (isoDate && /^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
+      const [y, m, d] = isoDate.split('-').map(n => parseInt(n, 10));
+      const localDate = new Date(y, m - 1, d);
+      if (!Number.isNaN(localDate.getTime())) {
+        weekday = localDate.toLocaleDateString('en-IN', { weekday: 'long' });
+      }
+    }
+    const start12 = format24hTo12h(startHHMM);
+    const end12 = format24hTo12h(endHHMM);
+    const range = start12 && end12 ? `${start12} - ${end12}` : start12 || end12 || '4:00 PM - 7:00 PM';
+    return weekday ? `${weekday}, ${range}` : range;
+  };
+
+  const formatReadableDateLabel = (isoDate: string): string => {
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
+    const [y, m, d] = isoDate.split('-').map(n => parseInt(n, 10));
+    const localDate = new Date(y, m - 1, d);
+    if (Number.isNaN(localDate.getTime())) return isoDate;
+    return localDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  };
+
+  const nextAutoEventNumber = getNextEventNumber(events);
+
   // Form State
-  const [title, setTitle] = useState('');
-  const [number, setNumber] = useState(events.length + 1);
-  const [date, setDate] = useState('2025-05-18');
-  const [time, setTime] = useState('Sunday, 4:00 PM - 7:00 PM');
+  const [title, setTitle] = useState(() =>
+    showCreateModalInitially ? `Social Shuffle #${getNextEventNumber(events)}` : ''
+  );
+  const [number, setNumber] = useState(() => getNextEventNumber(events));
+  const [isNumberManuallyEdited, setIsNumberManuallyEdited] = useState(false);
+  const [isTitleManuallyEdited, setIsTitleManuallyEdited] = useState(false);
+  const [date, setDate] = useState(() => getDefaultUpcomingSundayDate());
+  const [startTime, setStartTime] = useState('16:00');
+  const [endTime, setEndTime] = useState('19:00');
   const [venue, setVenue] = useState('');
   const [address, setAddress] = useState('');
   const [area, setArea] = useState('Koregaon Park');
@@ -142,6 +231,18 @@ export const AdminEvents: React.FC<AdminEventsProps> = ({
   const [notes, setNotes] = useState('');
 
   const effectiveArea = resolvePuneLocality(area, customArea, 'Pune');
+  const formattedEventTime = buildFormattedEventTime(date, startTime, endTime);
+
+  // Keep auto-generated Event # (and default title) synced with latest previous event number while creating
+  useEffect(() => {
+    if (!isModalOpen || isEditing) return;
+    if (!isNumberManuallyEdited) {
+      setNumber(nextAutoEventNumber);
+    }
+    if (!isTitleManuallyEdited) {
+      setTitle(`Social Shuffle #${nextAutoEventNumber}`);
+    }
+  }, [nextAutoEventNumber, isModalOpen, isEditing, isNumberManuallyEdited, isTitleManuallyEdited]);
 
   // Auto-populate Google Maps link by analyzing Area + Venue combined unless manually overridden
   useEffect(() => {
@@ -170,11 +271,16 @@ export const AdminEvents: React.FC<AdminEventsProps> = ({
   });
 
   const openCreateModal = () => {
+    const nextNum = getNextEventNumber(events);
     setIsEditing(false);
     setSelectedEvent(null);
-    setTitle(`Social Shuffle #${events.length + 1}`);
-    setNumber(events.length + 1);
-    setTime('Sunday, 4:00 PM - 7:00 PM');
+    setTitle(`Social Shuffle #${nextNum}`);
+    setNumber(nextNum);
+    setIsNumberManuallyEdited(false);
+    setIsTitleManuallyEdited(false);
+    setDate(getDefaultUpcomingSundayDate());
+    setStartTime('16:00');
+    setEndTime('19:00');
     setVenue('');
     setAddress('');
     setArea('Koregaon Park');
@@ -194,12 +300,16 @@ export const AdminEvents: React.FC<AdminEventsProps> = ({
   const openEditModal = (event: ShuffleEvent) => {
     const autoGenerated = buildAutoGoogleMapsUrl(event.venue, event.area);
     const hasCustomManualUrl = Boolean(event.mapLocation && event.mapLocation.trim() && event.mapLocation.trim() !== autoGenerated);
+    const parsedTimes = parseTimeRangeTo24h(event.time);
     setIsEditing(true);
     setSelectedEvent(event);
     setTitle(event.title);
     setNumber(event.number);
-    setDate(event.date);
-    setTime(event.time);
+    setIsNumberManuallyEdited(true);
+    setIsTitleManuallyEdited(true);
+    setDate(event.date || getDefaultUpcomingSundayDate());
+    setStartTime(parsedTimes.startTime);
+    setEndTime(parsedTimes.endTime);
     setVenue(event.venue);
     setAddress(event.address);
     const split = splitPuneLocality(event.area, 'Koregaon Park');
@@ -226,13 +336,15 @@ export const AdminEvents: React.FC<AdminEventsProps> = ({
     e.preventDefault();
     const resolvedArea = effectiveArea || 'Pune';
     if (area === OTHER_PUNE_LOCALITY && !customArea.trim()) return;
+    if (!date || !startTime) return;
     const resolvedMapLocation = mapLocation.trim() || buildAutoGoogleMapsUrl(venue, resolvedArea);
+    const resolvedTime = buildFormattedEventTime(date, startTime, endTime);
     if (isEditing && selectedEvent) {
       updateEvent(selectedEvent.id, {
         title,
         number,
         date,
-        time,
+        time: resolvedTime,
         venue,
         address,
         area: resolvedArea,
@@ -245,11 +357,12 @@ export const AdminEvents: React.FC<AdminEventsProps> = ({
         notes
       });
     } else {
+      const resolvedNumber = Number.isFinite(number) && number > 0 ? number : nextAutoEventNumber;
       createEvent({
         title,
-        number,
+        number: resolvedNumber,
         date,
-        time,
+        time: resolvedTime,
         venue,
         address,
         area: resolvedArea,
@@ -967,8 +1080,11 @@ export const AdminEvents: React.FC<AdminEventsProps> = ({
                     type="text"
                     required
                     value={title}
-                    onChange={e => setTitle(e.target.value)}
-                    placeholder="Social Shuffle #35"
+                    onChange={e => {
+                      setIsTitleManuallyEdited(true);
+                      setTitle(e.target.value);
+                    }}
+                    placeholder={`Social Shuffle #${nextAutoEventNumber}`}
                     className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] placeholder:text-[#8C8F9E] focus:outline-none focus:border-[#182A5C]"
                   />
                 </div>
@@ -976,40 +1092,78 @@ export const AdminEvents: React.FC<AdminEventsProps> = ({
                   <label className="block text-[#4A4C5C] font-semibold mb-1">Event #</label>
                   <input
                     type="number"
+                    min={1}
                     required
                     value={number}
-                    onChange={e => setNumber(Number(e.target.value))}
+                    onChange={e => {
+                      const nextVal = Number(e.target.value);
+                      setIsNumberManuallyEdited(true);
+                      setNumber(nextVal);
+                      if (!isEditing && !isTitleManuallyEdited && Number.isFinite(nextVal) && nextVal > 0) {
+                        setTitle(`Social Shuffle #${nextVal}`);
+                      }
+                    }}
                     className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] focus:outline-none focus:border-[#182A5C]"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[#4A4C5C] font-semibold mb-1">Date & Time</label>
-                  <input
-                    type="text"
-                    required
-                    value={time}
-                    onChange={e => setTime(e.target.value)}
-                    placeholder="Sunday, 4:00 PM - 7:00 PM"
-                    className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] placeholder:text-[#8C8F9E] focus:outline-none focus:border-[#182A5C]"
-                  />
+              <div className="p-3.5 rounded-2xl bg-[#F7F1E3]/70 border border-[#1B1D2A]/10 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <label className="text-[#4A4C5C] font-semibold">Date &amp; Time</label>
+                  {date && (
+                    <span className="text-[11px] font-semibold text-[#182A5C]">
+                      {formatReadableDateLabel(date)} · {formattedEventTime}
+                    </span>
+                  )}
                 </div>
-                <div>
-                  <label className="block text-[#4A4C5C] font-semibold mb-1">Category</label>
-                  <select
-                    value={category}
-                    onChange={e => setCategory(e.target.value as EventCategory)}
-                    className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] focus:outline-none focus:border-[#182A5C]"
-                  >
-                    <option value="Regular Meetup">Regular Meetup</option>
-                    <option value="Tournament">Tournament</option>
-                    <option value="Theme Night">Theme Night</option>
-                    <option value="Secret Event">Secret Event</option>
-                    <option value="Collaborative Event">Collaborative Event</option>
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-[#6B6E80] font-medium mb-1">Event Date</label>
+                    <input
+                      type="date"
+                      required
+                      value={date}
+                      onChange={e => setDate(e.target.value)}
+                      className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3 py-2 text-[#1B1D2A] focus:outline-none focus:border-[#182A5C]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B6E80] font-medium mb-1">Start Time</label>
+                    <input
+                      type="time"
+                      required
+                      value={startTime}
+                      onChange={e => setStartTime(e.target.value)}
+                      className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3 py-2 text-[#1B1D2A] focus:outline-none focus:border-[#182A5C]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B6E80] font-medium mb-1">End Time</label>
+                    <input
+                      type="time"
+                      required
+                      value={endTime}
+                      onChange={e => setEndTime(e.target.value)}
+                      className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3 py-2 text-[#1B1D2A] focus:outline-none focus:border-[#182A5C]"
+                    />
+                  </div>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-[#4A4C5C] font-semibold mb-1">Category</label>
+                <select
+                  value={category}
+                  onChange={e => setCategory(e.target.value as EventCategory)}
+                  className="w-full bg-white border border-[#1B1D2A]/16 rounded-xl px-3.5 py-2.5 text-[#1B1D2A] focus:outline-none focus:border-[#182A5C]"
+                >
+                  <option value="Regular Meetup">Regular Meetup</option>
+                  <option value="Tournament">Tournament</option>
+                  <option value="Theme Night">Theme Night</option>
+                  <option value="Secret Event">Secret Event</option>
+                  <option value="Collaborative Event">Collaborative Event</option>
+                </select>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

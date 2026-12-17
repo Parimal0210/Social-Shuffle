@@ -1,0 +1,250 @@
+2026-12-17T05:17:30.177549592Z #15 extracting sha256:58c3491a14ebc973960cbda9f2eea22537785a3cb07e81487bd1115bad4a8278 done
+2026-12-17T05:17:30.177551324Z #15 extracting sha256:4712dfa85971124b8c3507fbba4c02441e5754f1517162926e600afd3fc5404b done
+2026-12-17T05:17:30.177552835Z #15 extracting sha256:fc06d68d71ba375a9ceed165c0c04b09b1a8cc193146888663b005660fc25013 done
+2026-12-17T05:17:30.177554255Z #15 extracting sha256:b3d0419e8f431ce05814be8da0d870c1f14ce44ee03fe964fc2de4fe10ac9ed3 done
+2026-12-17T05:17:30.177555689Z #15 extracting sha256:3fca36fc966bd0ba896a456df3dc7d19b87481ffe4aeb594493cd6d1c87e4b0e done
+2026-12-17T05:17:30.177557068Z #15 extracting sha256:701bc1ad6d1b1a938b20a181522e4d54aa675667e1c6cbb340ca2c324679526d 0.8s done
+2026-12-17T05:17:30.177558355Z #15 DONE 5.0s
+2026-12-17T05:17:30.342483976Z 
+2026-12-17T05:17:30.342498674Z #15 [build 6/6] RUN mvn -B clean package -DskipTests
+2026-12-17T05:17:30.342500712Z #15 extracting sha256:044c60ab0da846a6e81470d1860ede664b7b6f2e091dd04bca2795853f5c4ea4 0.0s done
+2026-12-17T05:17:30.342502213Z #15 extracting sha256:5028610614a4080e20e792681563e21d8662d97a21f9e9be3278c5654bacb26f
+2026-12-17T05:17:30.420101475Z #15 extracting sha256:5028610614a4080e20e792681563e21d8662d97a21f9e9be3278c5654bacb26f 0.2s done
+2026-12-17T05:17:30.420113591Z #15 DONE 5.3s
+2026-12-17T05:17:30.420115129Z 
+2026-12-17T05:17:30.420117246Z #17 [stage-1 3/4] RUN apt-get update && apt-get install -y --no-install-recommends curl     && rm -rf /var/lib/apt/lists/*     && groupadd --system --gid 1001 appgroup     && useradd --system --uid 1001 --gid appgroup --home-dir /app --shell /sbin/nologin appuser
+2026-12-17T05:17:33.401975654Z #17 6.118 Get:3 http://archive.ubuntu.com/ubuntu jammy-updates InRelease [128 kB]
+2026-12-17T05:17:33.613395262Z #17 6.329 Get:4 http://archive.ubuntu.com/ubuntu jammy-backports InRelease [127 kB]
+2026-12-17T05:17:33.800466802Z #17 6.516 Get:5 http://archive.ubuntu.com/ubuntu jammy/multiverse amd64 Packages [266 kB]
+2026-12-17T05:17:33.911050472Z #17 6.627 Get:6 http://archive.ubuntu.com/ubuntu jammy/main amd64 Packages [1,792 kB]
+2026-12-17T05:17:34.271562617Z #17 6.987 Get:7 http://archive.ubuntu.com/ubuntu jammy/restricted amd64 Packages [164 kB]
+2026-12-17T05:17:34.447655042Z #17 6.999 Get:8 http://security.ubuntu.com/ubuntu jammy-security/restricted amd64 Packages [8,311 kB]
+2026-12-17T05:17:34.447660935Z #17 7.013 Get:9 http://archive.ubuntu.com/ubuntu jammy/universe amd64 Packages [17.5 MB]
+2026-12-17T05:17:34.785138266Z #17 7.501 Get:10 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 Packages [4,976 kB]
+2026-12-17T05:17:34.888006135Z #17 7.577 Get:11 http://archive.ubuntu.com/ubuntu jammy-updates/universe amd64 Packages [1,677 kB]
+2026-12-17T05:17:34.8880121Z #17 7.604 Get:12 http://archive.ubuntu.com/ubuntu jammy-updates/restricted amd64 Packages [8,613 kB]
+2026-12-17T05:17:35.130203946Z #17 7.695 Get:13 http://archive.ubuntu.com/ubuntu jammy-updates/multiverse amd64 Packages [104 kB]
+2026-12-17T05:17:35.130209372Z #17 7.695 Get:14 http://archive.ubuntu.com/ubuntu jammy-backports/main amd64 Packages [82.9 kB]
+2026-12-17T05:17:35.130210922Z #17 7.696 Get:15 http://archive.ubuntu.com/ubuntu jammy-backports/universe amd64 Packages [35.6 kB]
+2026-12-17T05:17:35.419796872Z #17 8.136 Get:16 http://security.ubuntu.com/ubuntu jammy-security/universe amd64 Packages [1,382 kB]
+2026-12-17T05:17:35.520491336Z #17 8.158 Get:17 http://security.ubuntu.com/ubuntu jammy-security/main amd64 Packages [4,663 kB]
+2026-12-17T05:17:35.520500275Z #17 8.236 Get:18 http://security.ubuntu.com/ubuntu jammy-security/multiverse amd64 Packages [110 kB]
+2026-12-17T05:17:36.33055998Z #17 9.046 Fetched 50.3 MB in 9s (5,626 kB/s)
+2026-12-17T05:17:37.312382938Z #17 9.046 Reading package lists...
+2026-12-17T05:17:38.309872723Z #17 10.07 Reading package lists...
+2026-12-17T05:17:38.477007258Z #17 11.04 Building dependency tree...
+2026-12-17T05:17:38.477024057Z #17 11.19 Reading state information...
+2026-12-17T05:17:38.652582581Z #17 11.37 curl is already the newest version (7.81.0-1ubuntu1.30).
+2026-12-17T05:17:38.652600917Z #17 11.37 0 upgraded, 0 newly installed, 0 to remove and 3 not upgraded.
+2026-12-17T05:17:38.855574373Z #17 DONE 11.4s
+2026-12-17T05:17:38.855590986Z 
+2026-12-17T05:17:38.855594102Z #18 [stage-1 4/4] COPY --from=build --chown=appuser:appgroup /app/target/social-shuffle-backend-1.0.jar /app/socialshuffle.jar
+2026-12-17T05:17:38.855595599Z #18 DONE 0.0s
+2026-12-17T05:17:38.855597008Z 
+2026-12-17T05:17:38.855598657Z #19 exporting to image
+2026-12-17T05:17:38.85560004Z #19 exporting layers
+2026-12-17T05:17:38.886784091Z #19 exporting layers 0.2s done
+2026-12-17T05:17:39.059291542Z #19 pushing layers
+2026-12-17T05:17:43.137944029Z ==> Deploying...
+2026-12-17T05:17:43.210655569Z ==> Setting WEB_CONCURRENCY=1 by default, based on available CPUs in the instance
+2026-12-17T05:17:41.304938913Z #19 pushing layers 2.3s done
+2026-12-17T05:17:41.30495306Z #19 DONE 2.6s
+2026-12-17T05:17:41.304955198Z 
+2026-12-17T05:17:41.30495694Z #20 exporting cache to registry
+2026-12-17T05:17:41.304958785Z #20 sending cache export
+2026-12-17T05:17:42.343524281Z #20 sending cache export 3.4s done
+2026-12-17T05:17:42.343535834Z #20 DONE 3.5s
+2026-12-17T05:18:04.213892657Z 
+2026-12-17T05:18:04.213941988Z   .   ____          _            __ _ _
+2026-12-17T05:18:04.213949019Z  /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+2026-12-17T05:18:04.213952129Z ( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+2026-12-17T05:18:04.213955379Z  \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+2026-12-17T05:18:04.213972449Z   '  |____| .__|_| |_|_| |_\__, | / / / /
+2026-12-17T05:18:04.213975789Z  =========|_|==============|___/=/_/_/_/
+2026-12-17T05:18:04.214835672Z  :: Spring Boot ::                (v3.2.5)
+2026-12-17T05:18:04.214846872Z 
+2026-12-17T05:18:05.215386293Z 2026-12-17T05:18:05.213Z  INFO 1 --- [social-shuffle-backend] [           main] c.s.SocialShuffleApplication             : Starting SocialShuffleApplication v1.0 using Java 17.0.21.1 with PID 1 (/app/socialshuffle.jar started by appuser in /app)
+2026-12-17T05:18:05.309757856Z 2026-12-17T05:18:05.216Z  INFO 1 --- [social-shuffle-backend] [           main] c.s.SocialShuffleApplication             : No active profile set, falling back to 1 default profile: "default"
+2026-12-17T05:18:20.11380591Z 2026-12-17T05:18:20.113Z  INFO 1 --- [social-shuffle-backend] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-12-17T05:18:22.41311276Z 2026-12-17T05:18:22.412Z  INFO 1 --- [social-shuffle-backend] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 2198 ms. Found 20 JPA repository interfaces.
+2026-12-17T05:18:34.911586093Z 2026-12-17T05:18:34.911Z  INFO 1 --- [social-shuffle-backend] [           main] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat initialized with port 8080 (http)
+2026-12-17T05:18:35.109907109Z 2026-12-17T05:18:35.015Z  INFO 1 --- [social-shuffle-backend] [           main] o.apache.catalina.core.StandardService   : Starting service [Tomcat]
+2026-12-17T05:18:35.110424062Z 2026-12-17T05:18:35.110Z  INFO 1 --- [social-shuffle-backend] [           main] o.apache.catalina.core.StandardEngine    : Starting Servlet engine: [Apache Tomcat/10.1.20]
+2026-12-17T05:18:36.914651696Z 2026-12-17T05:18:36.913Z  INFO 1 --- [social-shuffle-backend] [           main] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring embedded WebApplicationContext
+2026-12-17T05:18:36.915518779Z 2026-12-17T05:18:36.915Z  INFO 1 --- [social-shuffle-backend] [           main] w.s.c.ServletWebServerApplicationContext : Root WebApplicationContext: initialization completed in 30402 ms
+2026-12-17T05:18:42.514623585Z 2026-12-17T05:18:42.513Z  INFO 1 --- [social-shuffle-backend] [           main] o.hibernate.jpa.internal.util.LogHelper  : HHH000204: Processing PersistenceUnitInfo [name: default]
+2026-12-17T05:18:43.314997836Z 2026-12-17T05:18:43.314Z  INFO 1 --- [social-shuffle-backend] [           main] org.hibernate.Version                    : HHH000412: Hibernate ORM core version 6.4.4.Final
+2026-12-17T05:18:43.715343365Z 2026-12-17T05:18:43.715Z  INFO 1 --- [social-shuffle-backend] [           main] o.h.c.internal.RegionFactoryInitiator    : HHH000026: Second-level cache disabled
+2026-12-17T05:18:46.178911754Z ==> No open ports detected, continuing to scan...
+2026-12-17T05:18:46.262444639Z ==> Docs on specifying a port: https://render.com/docs/web-services#port-binding
+2026-12-17T05:18:47.423913823Z 2026-12-17T05:18:47.423Z  INFO 1 --- [social-shuffle-backend] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-12-17T05:18:48.011235825Z 2026-12-17T05:18:48.010Z  WARN 1 --- [social-shuffle-backend] [           main] org.hibernate.orm.deprecation            : HHH90000025: PostgreSQLDialect does not need to be specified explicitly using 'hibernate.dialect' (remove the property setting and it will be selected by default)
+2026-12-17T05:19:12.916003672Z 2026-12-17T05:19:12.915Z  INFO 1 --- [social-shuffle-backend] [           main] o.h.e.t.j.p.i.JtaPlatformInitiator       : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-12-17T05:19:13.311944311Z 2026-12-17T05:19:13.311Z  INFO 1 --- [social-shuffle-backend] [           main] com.zaxxer.hikari.HikariDataSource       : SocialShuffleHikariPool - Starting...
+2026-12-17T05:19:17.921062218Z 2026-12-17T05:19:17.917Z ERROR 1 --- [social-shuffle-backend] [           main] com.zaxxer.hikari.pool.HikariPool        : SocialShuffleHikariPool - Exception during pool initialization.
+2026-12-17T05:19:17.921101269Z 
+2026-12-17T05:19:17.921106549Z org.postgresql.util.PSQLException: The connection attempt failed.
+2026-12-17T05:19:17.92110983Z 	at org.postgresql.core.v3.ConnectionFactoryImpl.openConnectionImpl(ConnectionFactoryImpl.java:354) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:17.92111281Z 	at org.postgresql.core.ConnectionFactory.openConnection(ConnectionFactory.java:54) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:17.92111599Z 	at org.postgresql.jdbc.PgConnection.<init>(PgConnection.java:263) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:17.92111932Z 	at org.postgresql.Driver.makeConnection(Driver.java:443) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:17.92112176Z 	at org.postgresql.Driver.connect(Driver.java:297) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:17.92112413Z 	at com.zaxxer.hikari.util.DriverDataSource.getConnection(DriverDataSource.java:138) ~[HikariCP-5.0.1.jar!/:na]
+2026-12-17T05:19:17.92112647Z 	at com.zaxxer.hikari.pool.PoolBase.newConnection(PoolBase.java:359) ~[HikariCP-5.0.1.jar!/:na]
+2026-12-17T05:19:17.92112883Z 	at com.zaxxer.hikari.pool.PoolBase.newPoolEntry(PoolBase.java:201) ~[HikariCP-5.0.1.jar!/:na]
+2026-12-17T05:19:17.92113114Z 	at com.zaxxer.hikari.pool.HikariPool.createPoolEntry(HikariPool.java:470) ~[HikariCP-5.0.1.jar!/:na]
+2026-12-17T05:19:17.9211334Z 	at com.zaxxer.hikari.pool.HikariPool.checkFailFast(HikariPool.java:561) ~[HikariCP-5.0.1.jar!/:na]
+2026-12-17T05:19:17.92113587Z 	at com.zaxxer.hikari.pool.HikariPool.<init>(HikariPool.java:100) ~[HikariCP-5.0.1.jar!/:na]
+2026-12-17T05:19:17.92113824Z 	at com.zaxxer.hikari.HikariDataSource.getConnection(HikariDataSource.java:112) ~[HikariCP-5.0.1.jar!/:na]
+2026-12-17T05:19:17.92114065Z 	at org.hibernate.engine.jdbc.connections.internal.DatasourceConnectionProviderImpl.getConnection(DatasourceConnectionProviderImpl.java:122) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.92114426Z 	at org.hibernate.engine.jdbc.env.internal.JdbcEnvironmentInitiator$ConnectionProviderJdbcConnectionAccess.obtainConnection(JdbcEnvironmentInitiator.java:428) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921147871Z 	at org.hibernate.resource.transaction.backend.jdbc.internal.DdlTransactionIsolatorNonJtaImpl.getIsolatedConnection(DdlTransactionIsolatorNonJtaImpl.java:46) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921152071Z 	at org.hibernate.resource.transaction.backend.jdbc.internal.DdlTransactionIsolatorNonJtaImpl.getIsolatedConnection(DdlTransactionIsolatorNonJtaImpl.java:39) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921155791Z 	at org.hibernate.tool.schema.internal.exec.ImprovedExtractionContextImpl.getJdbcConnection(ImprovedExtractionContextImpl.java:63) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921160071Z 	at org.hibernate.tool.schema.extract.spi.ExtractionContext.getQueryResults(ExtractionContext.java:43) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921163681Z 	at org.hibernate.tool.schema.extract.internal.SequenceInformationExtractorLegacyImpl.extractMetadata(SequenceInformationExtractorLegacyImpl.java:39) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921168001Z 	at org.hibernate.tool.schema.extract.internal.DatabaseInformationImpl.initializeSequences(DatabaseInformationImpl.java:66) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921197002Z 	at org.hibernate.tool.schema.extract.internal.DatabaseInformationImpl.<init>(DatabaseInformationImpl.java:60) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921199952Z 	at org.hibernate.tool.schema.internal.Helper.buildDatabaseInformation(Helper.java:185) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921202422Z 	at org.hibernate.tool.schema.internal.AbstractSchemaMigrator.doMigration(AbstractSchemaMigrator.java:98) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921204972Z 	at org.hibernate.tool.schema.spi.SchemaManagementToolCoordinator.performDatabaseAction(SchemaManagementToolCoordinator.java:286) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921207312Z 	at org.hibernate.tool.schema.spi.SchemaManagementToolCoordinator.lambda$process$5(SchemaManagementToolCoordinator.java:145) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921210182Z 	at java.base/java.util.HashMap.forEach(Unknown Source) ~[na:na]
+2026-12-17T05:19:17.921212552Z 	at org.hibernate.tool.schema.spi.SchemaManagementToolCoordinator.process(SchemaManagementToolCoordinator.java:142) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921226022Z 	at org.hibernate.boot.internal.SessionFactoryObserverForSchemaExport.sessionFactoryCreated(SessionFactoryObserverForSchemaExport.java:37) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921230193Z 	at org.hibernate.internal.SessionFactoryObserverChain.sessionFactoryCreated(SessionFactoryObserverChain.java:35) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921233923Z 	at org.hibernate.internal.SessionFactoryImpl.<init>(SessionFactoryImpl.java:315) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921237643Z 	at org.hibernate.boot.internal.SessionFactoryBuilderImpl.build(SessionFactoryBuilderImpl.java:450) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921241613Z 	at org.hibernate.jpa.boot.internal.EntityManagerFactoryBuilderImpl.build(EntityManagerFactoryBuilderImpl.java:1507) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:17.921245763Z 	at org.springframework.orm.jpa.vendor.SpringHibernateJpaPersistenceProvider.createContainerEntityManagerFactory(SpringHibernateJpaPersistenceProvider.java:75) ~[spring-orm-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921248983Z 	at org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean.createNativeEntityManagerFactory(LocalContainerEntityManagerFactoryBean.java:390) ~[spring-orm-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921251383Z 	at org.springframework.orm.jpa.AbstractEntityManagerFactoryBean.buildNativeEntityManagerFactory(AbstractEntityManagerFactoryBean.java:409) ~[spring-orm-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921253833Z 	at org.springframework.orm.jpa.AbstractEntityManagerFactoryBean.afterPropertiesSet(AbstractEntityManagerFactoryBean.java:396) ~[spring-orm-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921256143Z 	at org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean.afterPropertiesSet(LocalContainerEntityManagerFactoryBean.java:366) ~[spring-orm-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921258453Z 	at org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.invokeInitMethods(AbstractAutowireCapableBeanFactory.java:1833) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921260814Z 	at org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.initializeBean(AbstractAutowireCapableBeanFactory.java:1782) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921263083Z 	at org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.doCreateBean(AbstractAutowireCapableBeanFactory.java:600) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921265374Z 	at org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.createBean(AbstractAutowireCapableBeanFactory.java:522) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921272674Z 	at org.springframework.beans.factory.support.AbstractBeanFactory.lambda$doGetBean$0(AbstractBeanFactory.java:326) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921275114Z 	at org.springframework.beans.factory.support.DefaultSingletonBeanRegistry.getSingleton(DefaultSingletonBeanRegistry.java:234) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921277454Z 	at org.springframework.beans.factory.support.AbstractBeanFactory.doGetBean(AbstractBeanFactory.java:324) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921279864Z 	at org.springframework.beans.factory.support.AbstractBeanFactory.getBean(AbstractBeanFactory.java:200) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921282144Z 	at org.springframework.context.support.AbstractApplicationContext.getBean(AbstractApplicationContext.java:1234) ~[spring-context-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921284484Z 	at org.springframework.context.support.AbstractApplicationContext.finishBeanFactoryInitialization(AbstractApplicationContext.java:952) ~[spring-context-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921287144Z 	at org.springframework.context.support.AbstractApplicationContext.refresh(AbstractApplicationContext.java:624) ~[spring-context-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:17.921289484Z 	at org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext.refresh(ServletWebServerApplicationContext.java:146) ~[spring-boot-3.2.5.jar!/:3.2.5]
+2026-12-17T05:19:17.921291854Z 	at org.springframework.boot.SpringApplication.refresh(SpringApplication.java:754) ~[spring-boot-3.2.5.jar!/:3.2.5]
+2026-12-17T05:19:17.921294264Z 	at org.springframework.boot.SpringApplication.refreshContext(SpringApplication.java:456) ~[spring-boot-3.2.5.jar!/:3.2.5]
+2026-12-17T05:19:17.921296584Z 	at org.springframework.boot.SpringApplication.run(SpringApplication.java:334) ~[spring-boot-3.2.5.jar!/:3.2.5]
+2026-12-17T05:19:17.921298815Z 	at org.springframework.boot.SpringApplication.run(SpringApplication.java:1354) ~[spring-boot-3.2.5.jar!/:3.2.5]
+2026-12-17T05:19:17.921318355Z 	at org.springframework.boot.SpringApplication.run(SpringApplication.java:1343) ~[spring-boot-3.2.5.jar!/:3.2.5]
+2026-12-17T05:19:17.921322245Z 	at com.socialshuffle.SocialShuffleApplication.main(SocialShuffleApplication.java:29) ~[!/:1.0]
+2026-12-17T05:19:17.921326205Z 	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method) ~[na:na]
+2026-12-17T05:19:17.921329875Z 	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(Unknown Source) ~[na:na]
+2026-12-17T05:19:17.921332915Z 	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(Unknown Source) ~[na:na]
+2026-12-17T05:19:17.921335375Z 	at java.base/java.lang.reflect.Method.invoke(Unknown Source) ~[na:na]
+2026-12-17T05:19:17.921337745Z 	at org.springframework.boot.loader.launch.Launcher.launch(Launcher.java:91) ~[socialshuffle.jar:1.0]
+2026-12-17T05:19:17.921340045Z 	at org.springframework.boot.loader.launch.Launcher.launch(Launcher.java:53) ~[socialshuffle.jar:1.0]
+2026-12-17T05:19:17.921342436Z 	at org.springframework.boot.loader.launch.JarLauncher.main(JarLauncher.java:58) ~[socialshuffle.jar:1.0]
+2026-12-17T05:19:17.921345236Z Caused by: java.io.EOFException: null
+2026-12-17T05:19:17.921347566Z 	at org.postgresql.core.PGStream.receiveChar(PGStream.java:467) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:17.921351716Z 	at org.postgresql.core.v3.ConnectionFactoryImpl.doAuthentication(ConnectionFactoryImpl.java:678) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:17.921354226Z 	at org.postgresql.core.v3.ConnectionFactoryImpl.tryConnect(ConnectionFactoryImpl.java:203) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:17.921362386Z 	at org.postgresql.core.v3.ConnectionFactoryImpl.openConnectionImpl(ConnectionFactoryImpl.java:258) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:17.921365516Z 	... 61 common frames omitted
+2026-12-17T05:19:17.921367806Z 
+2026-12-17T05:19:17.922580638Z 2026-12-17T05:19:17.922Z  WARN 1 --- [social-shuffle-backend] [           main] o.h.engine.jdbc.spi.SqlExceptionHelper   : SQL Error: 0, SQLState: 08001
+2026-12-17T05:19:17.92266218Z 2026-12-17T05:19:17.922Z ERROR 1 --- [social-shuffle-backend] [           main] o.h.engine.jdbc.spi.SqlExceptionHelper   : The connection attempt failed.
+2026-12-17T05:19:18.009938118Z 2026-12-17T05:19:17.927Z ERROR 1 --- [social-shuffle-backend] [           main] j.LocalContainerEntityManagerFactoryBean : Failed to initialize JPA EntityManagerFactory: [PersistenceUnit: default] Unable to build Hibernate SessionFactory; nested exception is org.hibernate.exception.JDBCConnectionException: Unable to open JDBC Connection for DDL execution [The connection attempt failed.] [n/a]
+2026-12-17T05:19:18.010581455Z 2026-12-17T05:19:18.010Z  WARN 1 --- [social-shuffle-backend] [           main] ConfigServletWebServerApplicationContext : Exception encountered during context initialization - cancelling refresh attempt: org.springframework.beans.factory.BeanCreationException: Error creating bean with name 'entityManagerFactory' defined in class path resource [org/springframework/boot/autoconfigure/orm/jpa/HibernateJpaConfiguration.class]: [PersistenceUnit: default] Unable to build Hibernate SessionFactory; nested exception is org.hibernate.exception.JDBCConnectionException: Unable to open JDBC Connection for DDL execution [The connection attempt failed.] [n/a]
+2026-12-17T05:19:18.012439674Z 2026-12-17T05:19:18.012Z  INFO 1 --- [social-shuffle-backend] [           main] o.apache.catalina.core.StandardService   : Stopping service [Tomcat]
+2026-12-17T05:19:18.112751596Z 2026-12-17T05:19:18.112Z  INFO 1 --- [social-shuffle-backend] [           main] .s.b.a.l.ConditionEvaluationReportLogger : 
+2026-12-17T05:19:18.112769457Z 
+2026-12-17T05:19:18.112772837Z Error starting ApplicationContext. To display the condition evaluation report re-run your application with 'debug' enabled.
+2026-12-17T05:19:18.413827846Z 2026-12-17T05:19:18.412Z ERROR 1 --- [social-shuffle-backend] [           main] o.s.boot.SpringApplication               : Application run failed
+2026-12-17T05:19:18.413864267Z 
+2026-12-17T05:19:18.413868957Z org.springframework.beans.factory.BeanCreationException: Error creating bean with name 'entityManagerFactory' defined in class path resource [org/springframework/boot/autoconfigure/orm/jpa/HibernateJpaConfiguration.class]: [PersistenceUnit: default] Unable to build Hibernate SessionFactory; nested exception is org.hibernate.exception.JDBCConnectionException: Unable to open JDBC Connection for DDL execution [The connection attempt failed.] [n/a]
+2026-12-17T05:19:18.413872527Z 	at org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.initializeBean(AbstractAutowireCapableBeanFactory.java:1786) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.413875627Z 	at org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.doCreateBean(AbstractAutowireCapableBeanFactory.java:600) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.413878477Z 	at org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.createBean(AbstractAutowireCapableBeanFactory.java:522) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.413881437Z 	at org.springframework.beans.factory.support.AbstractBeanFactory.lambda$doGetBean$0(AbstractBeanFactory.java:326) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.413884237Z 	at org.springframework.beans.factory.support.DefaultSingletonBeanRegistry.getSingleton(DefaultSingletonBeanRegistry.java:234) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.413898948Z 	at org.springframework.beans.factory.support.AbstractBeanFactory.doGetBean(AbstractBeanFactory.java:324) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.413902238Z 	at org.springframework.beans.factory.support.AbstractBeanFactory.getBean(AbstractBeanFactory.java:200) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.413905248Z 	at org.springframework.context.support.AbstractApplicationContext.getBean(AbstractApplicationContext.java:1234) ~[spring-context-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.413908138Z 	at org.springframework.context.support.AbstractApplicationContext.finishBeanFactoryInitialization(AbstractApplicationContext.java:952) ~[spring-context-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.413911118Z 	at org.springframework.context.support.AbstractApplicationContext.refresh(AbstractApplicationContext.java:624) ~[spring-context-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.413914098Z 	at org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext.refresh(ServletWebServerApplicationContext.java:146) ~[spring-boot-3.2.5.jar!/:3.2.5]
+2026-12-17T05:19:18.413918008Z 	at org.springframework.boot.SpringApplication.refresh(SpringApplication.java:754) ~[spring-boot-3.2.5.jar!/:3.2.5]
+2026-12-17T05:19:18.413920888Z 	at org.springframework.boot.SpringApplication.refreshContext(SpringApplication.java:456) ~[spring-boot-3.2.5.jar!/:3.2.5]
+2026-12-17T05:19:18.413923878Z 	at org.springframework.boot.SpringApplication.run(SpringApplication.java:334) ~[spring-boot-3.2.5.jar!/:3.2.5]
+2026-12-17T05:19:18.413926828Z 	at org.springframework.boot.SpringApplication.run(SpringApplication.java:1354) ~[spring-boot-3.2.5.jar!/:3.2.5]
+2026-12-17T05:19:18.413929848Z 	at org.springframework.boot.SpringApplication.run(SpringApplication.java:1343) ~[spring-boot-3.2.5.jar!/:3.2.5]
+2026-12-17T05:19:18.413933439Z 	at com.socialshuffle.SocialShuffleApplication.main(SocialShuffleApplication.java:29) ~[!/:1.0]
+2026-12-17T05:19:18.413936559Z 	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method) ~[na:na]
+2026-12-17T05:19:18.413939609Z 	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(Unknown Source) ~[na:na]
+2026-12-17T05:19:18.413942739Z 	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(Unknown Source) ~[na:na]
+2026-12-17T05:19:18.413945739Z 	at java.base/java.lang.reflect.Method.invoke(Unknown Source) ~[na:na]
+2026-12-17T05:19:18.413948629Z 	at org.springframework.boot.loader.launch.Launcher.launch(Launcher.java:91) ~[socialshuffle.jar:1.0]
+2026-12-17T05:19:18.413951569Z 	at org.springframework.boot.loader.launch.Launcher.launch(Launcher.java:53) ~[socialshuffle.jar:1.0]
+2026-12-17T05:19:18.413954369Z 	at org.springframework.boot.loader.launch.JarLauncher.main(JarLauncher.java:58) ~[socialshuffle.jar:1.0]
+2026-12-17T05:19:18.413957219Z Caused by: jakarta.persistence.PersistenceException: [PersistenceUnit: default] Unable to build Hibernate SessionFactory; nested exception is org.hibernate.exception.JDBCConnectionException: Unable to open JDBC Connection for DDL execution [The connection attempt failed.] [n/a]
+2026-12-17T05:19:18.413963849Z 	at org.springframework.orm.jpa.AbstractEntityManagerFactoryBean.buildNativeEntityManagerFactory(AbstractEntityManagerFactoryBean.java:421) ~[spring-orm-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.413966949Z 	at org.springframework.orm.jpa.AbstractEntityManagerFactoryBean.afterPropertiesSet(AbstractEntityManagerFactoryBean.java:396) ~[spring-orm-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.41397237Z 	at org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean.afterPropertiesSet(LocalContainerEntityManagerFactoryBean.java:366) ~[spring-orm-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.41397676Z 	at org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.invokeInitMethods(AbstractAutowireCapableBeanFactory.java:1833) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.4139865Z 	at org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.initializeBean(AbstractAutowireCapableBeanFactory.java:1782) ~[spring-beans-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.41398958Z 	... 23 common frames omitted
+2026-12-17T05:19:18.4139927Z Caused by: org.hibernate.exception.JDBCConnectionException: Unable to open JDBC Connection for DDL execution [The connection attempt failed.] [n/a]
+2026-12-17T05:19:18.41399563Z 	at org.hibernate.exception.internal.SQLStateConversionDelegate.convert(SQLStateConversionDelegate.java:100) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.41399859Z 	at org.hibernate.exception.internal.StandardSQLExceptionConverter.convert(StandardSQLExceptionConverter.java:58) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.41400153Z 	at org.hibernate.engine.jdbc.spi.SqlExceptionHelper.convert(SqlExceptionHelper.java:108) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414004561Z 	at org.hibernate.engine.jdbc.spi.SqlExceptionHelper.convert(SqlExceptionHelper.java:94) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414007981Z 	at org.hibernate.resource.transaction.backend.jdbc.internal.DdlTransactionIsolatorNonJtaImpl.getIsolatedConnection(DdlTransactionIsolatorNonJtaImpl.java:74) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414011031Z 	at org.hibernate.resource.transaction.backend.jdbc.internal.DdlTransactionIsolatorNonJtaImpl.getIsolatedConnection(DdlTransactionIsolatorNonJtaImpl.java:39) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414014121Z 	at org.hibernate.tool.schema.internal.exec.ImprovedExtractionContextImpl.getJdbcConnection(ImprovedExtractionContextImpl.java:63) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414017141Z 	at org.hibernate.tool.schema.extract.spi.ExtractionContext.getQueryResults(ExtractionContext.java:43) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414020271Z 	at org.hibernate.tool.schema.extract.internal.SequenceInformationExtractorLegacyImpl.extractMetadata(SequenceInformationExtractorLegacyImpl.java:39) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414023331Z 	at org.hibernate.tool.schema.extract.internal.DatabaseInformationImpl.initializeSequences(DatabaseInformationImpl.java:66) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414026391Z 	at org.hibernate.tool.schema.extract.internal.DatabaseInformationImpl.<init>(DatabaseInformationImpl.java:60) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414029411Z 	at org.hibernate.tool.schema.internal.Helper.buildDatabaseInformation(Helper.java:185) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414032331Z 	at org.hibernate.tool.schema.internal.AbstractSchemaMigrator.doMigration(AbstractSchemaMigrator.java:98) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414035331Z 	at org.hibernate.tool.schema.spi.SchemaManagementToolCoordinator.performDatabaseAction(SchemaManagementToolCoordinator.java:286) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414038361Z 	at org.hibernate.tool.schema.spi.SchemaManagementToolCoordinator.lambda$process$5(SchemaManagementToolCoordinator.java:145) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414042102Z 	at java.base/java.util.HashMap.forEach(Unknown Source) ~[na:na]
+2026-12-17T05:19:18.414045191Z 	at org.hibernate.tool.schema.spi.SchemaManagementToolCoordinator.process(SchemaManagementToolCoordinator.java:142) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414048502Z 	at org.hibernate.boot.internal.SessionFactoryObserverForSchemaExport.sessionFactoryCreated(SessionFactoryObserverForSchemaExport.java:37) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414060182Z 	at org.hibernate.internal.SessionFactoryObserverChain.sessionFactoryCreated(SessionFactoryObserverChain.java:35) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414063372Z 	at org.hibernate.internal.SessionFactoryImpl.<init>(SessionFactoryImpl.java:315) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414066222Z 	at org.hibernate.boot.internal.SessionFactoryBuilderImpl.build(SessionFactoryBuilderImpl.java:450) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414069162Z 	at org.hibernate.jpa.boot.internal.EntityManagerFactoryBuilderImpl.build(EntityManagerFactoryBuilderImpl.java:1507) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414072332Z 	at org.springframework.orm.jpa.vendor.SpringHibernateJpaPersistenceProvider.createContainerEntityManagerFactory(SpringHibernateJpaPersistenceProvider.java:75) ~[spring-orm-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.414075192Z 	at org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean.createNativeEntityManagerFactory(LocalContainerEntityManagerFactoryBean.java:390) ~[spring-orm-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.414078432Z 	at org.springframework.orm.jpa.AbstractEntityManagerFactoryBean.buildNativeEntityManagerFactory(AbstractEntityManagerFactoryBean.java:409) ~[spring-orm-6.1.6.jar!/:6.1.6]
+2026-12-17T05:19:18.414081503Z 	... 27 common frames omitted
+2026-12-17T05:19:18.414084403Z Caused by: org.postgresql.util.PSQLException: The connection attempt failed.
+2026-12-17T05:19:18.414087313Z 	at org.postgresql.core.v3.ConnectionFactoryImpl.openConnectionImpl(ConnectionFactoryImpl.java:354) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:18.414090383Z 	at org.postgresql.core.ConnectionFactory.openConnection(ConnectionFactory.java:54) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:18.414095953Z 	at org.postgresql.jdbc.PgConnection.<init>(PgConnection.java:263) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:18.414099003Z 	at org.postgresql.Driver.makeConnection(Driver.java:443) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:18.414102233Z 	at org.postgresql.Driver.connect(Driver.java:297) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:18.414105493Z 	at com.zaxxer.hikari.util.DriverDataSource.getConnection(DriverDataSource.java:138) ~[HikariCP-5.0.1.jar!/:na]
+2026-12-17T05:19:18.414108533Z 	at com.zaxxer.hikari.pool.PoolBase.newConnection(PoolBase.java:359) ~[HikariCP-5.0.1.jar!/:na]
+2026-12-17T05:19:18.414111513Z 	at com.zaxxer.hikari.pool.PoolBase.newPoolEntry(PoolBase.java:201) ~[HikariCP-5.0.1.jar!/:na]
+2026-12-17T05:19:18.414114503Z 	at com.zaxxer.hikari.pool.HikariPool.createPoolEntry(HikariPool.java:470) ~[HikariCP-5.0.1.jar!/:na]
+2026-12-17T05:19:18.414117404Z 	at com.zaxxer.hikari.pool.HikariPool.checkFailFast(HikariPool.java:561) ~[HikariCP-5.0.1.jar!/:na]
+2026-12-17T05:19:18.414120393Z 	at com.zaxxer.hikari.pool.HikariPool.<init>(HikariPool.java:100) ~[HikariCP-5.0.1.jar!/:na]
+2026-12-17T05:19:18.414123334Z 	at com.zaxxer.hikari.HikariDataSource.getConnection(HikariDataSource.java:112) ~[HikariCP-5.0.1.jar!/:na]
+2026-12-17T05:19:18.414126374Z 	at org.hibernate.engine.jdbc.connections.internal.DatasourceConnectionProviderImpl.getConnection(DatasourceConnectionProviderImpl.java:122) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414129614Z 	at org.hibernate.engine.jdbc.env.internal.JdbcEnvironmentInitiator$ConnectionProviderJdbcConnectionAccess.obtainConnection(JdbcEnvironmentInitiator.java:428) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414132774Z 	at org.hibernate.resource.transaction.backend.jdbc.internal.DdlTransactionIsolatorNonJtaImpl.getIsolatedConnection(DdlTransactionIsolatorNonJtaImpl.java:46) ~[hibernate-core-6.4.4.Final.jar!/:6.4.4.Final]
+2026-12-17T05:19:18.414142444Z 	... 47 common frames omitted
+2026-12-17T05:19:18.414145894Z Caused by: java.io.EOFException: null
+2026-12-17T05:19:18.414148884Z 	at org.postgresql.core.PGStream.receiveChar(PGStream.java:467) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:18.414151714Z 	at org.postgresql.core.v3.ConnectionFactoryImpl.doAuthentication(ConnectionFactoryImpl.java:678) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:18.414154585Z 	at org.postgresql.core.v3.ConnectionFactoryImpl.tryConnect(ConnectionFactoryImpl.java:203) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:18.414157434Z 	at org.postgresql.core.v3.ConnectionFactoryImpl.openConnectionImpl(ConnectionFactoryImpl.java:258) ~[postgresql-42.6.2.jar!/:42.6.2]
+2026-12-17T05:19:18.414160205Z 	... 61 common frames omitted
+2026-12-17T05:19:18.414162835Z 
+2026-12-17T05:19:19.604012988Z ==> Exited with status 1
+2026-12-17T05:19:19.607071298Z ==> Common ways to troubleshoot your deploy: https://render.com/docs/troubleshooting-deploys

@@ -2067,17 +2067,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setNotifications(prev => [newNotif, ...prev]);
 
-    // Confetti celebration
-    try {
-      confetti({
-        particleCount: 80,
-        spread: 70,
-        origin: { y: 0.6 }
-      });
-    } catch {
-      // ignore in test environments
-    }
-
     // Sync new registration to backend database (POST /api/registrations dispatches the confirmation email automatically)
     api.createRegistration(newRegistration).catch(err => {
       console.warn('[AppContext] Database registration sync failed:', err);
@@ -2614,9 +2603,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newReg;
   };
 
+  const getNextSequentialEventNumber = (eventList: ShuffleEvent[]): number => {
+    const maxNum = eventList.reduce((max, ev) => {
+      const numeric = Number(ev.number);
+      const validNum = Number.isFinite(numeric) && numeric > 0 ? numeric : 0;
+      const titleMatch = ev.title?.match(/#\s*(\d+)/);
+      const titleNum = titleMatch ? parseInt(titleMatch[1], 10) : 0;
+      return Math.max(max, validNum, Number.isFinite(titleNum) ? titleNum : 0);
+    }, 0);
+    return maxNum + 1;
+  };
+
   // Events CRUD
   const createEvent = (eventData: Omit<ShuffleEvent, 'id'> & { id?: string; number?: number }): ShuffleEvent => {
-    const nextNumber = eventData.number ?? (Math.max(...events.map(e => e.number), 0) + 1);
+    const providedNum = Number(eventData.number);
+    const nextNumber =
+      Number.isFinite(providedNum) && providedNum > 0
+        ? providedNum
+        : getNextSequentialEventNumber(events);
     const newEvent: ShuffleEvent = {
       ...eventData,
       id: eventData.id || `ev-${nextNumber}-${Date.now().toString(36).slice(-4)}`,
@@ -2664,7 +2668,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const source = events.find(e => e.id === id);
     if (!source) throw new Error('Source event not found');
 
-    const nextNumber = Math.max(...events.map(e => e.number), 0) + 1;
+    const nextNumber = getNextSequentialEventNumber(events);
     const dupId = `ev-${nextNumber}-${Date.now().toString(36).slice(-4)}`;
     const duplicated: ShuffleEvent = {
       ...source,
